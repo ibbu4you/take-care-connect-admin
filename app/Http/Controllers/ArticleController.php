@@ -324,7 +324,13 @@ class ArticleController extends Controller
             if ($interview && in_array($interview->stage, [InterviewStage::HandedOver, InterviewStage::InContent], true)) {
                 $from = $interview->stage;
 
-                $interview->forceFill(['stage' => InterviewStage::Conducted, 'stage_entered_at' => now()])->save();
+                // The handover is undone too, or reports would count it as both
+                // handed over and waiting for handover.
+                $interview->forceFill([
+                    'stage' => InterviewStage::Conducted,
+                    'stage_entered_at' => now(),
+                    'handed_over_at' => null,
+                ])->save();
 
                 StageEvent::create([
                     'subject_type' => $interview->getMorphClass(),
@@ -414,16 +420,22 @@ class ArticleController extends Controller
             $this->stages->transition($article, ArticleStage::InternalReview, $request->user());
         });
 
-        Notifier::toPermission(
-            'articles.approve',
-            'review',
-            "{$article->code} is ready to review",
-            $article->title,
-            "/articles/{$article->id}",
-            $request->user(),
-        );
+        // A writer who can approve their own piece is about to; pinging the
+        // whole desk for it is noise. Somebody who cannot still reaches them.
+        if (! $request->user()->can('approve', $article->fresh())) {
+            Notifier::toPermission(
+                'articles.approve',
+                'review',
+                "{$article->code} is ready to review",
+                $article->title,
+                "/articles/{$article->id}",
+                $request->user(),
+            );
+        }
 
-        return back()->with('success', 'Sent for review.');
+        return back()->with('success', $request->user()->can('approve', $article->fresh())
+            ? 'Sent for review. Approve it when you are happy with it.'
+            : 'Sent for review.');
     }
 
     public function approve(Request $request, Article $article): RedirectResponse
@@ -555,6 +567,9 @@ class ArticleController extends Controller
             'writer_id' => ['required', 'integer', ActiveMember::content()],
         ]);
 
+        $previous = $article->writer;
+        $to = User::findOrFail($validated['writer_id']);
+
         DB::transaction(function () use ($article, $validated) {
             $article->update(['writer_id' => $validated['writer_id']]);
 
@@ -563,7 +578,14 @@ class ArticleController extends Controller
             $article->interview?->update(['content_owner_id' => $validated['writer_id']]);
         });
 
-        return back()->with('success', 'Assigned.');
+        if ($previous === null || $previous->isNot($to)) {
+            // Notifier leaves out whoever did it, so taking one yourself tells
+            // only the writer who had it.
+            Notifier::send([$to], 'assigned', "{$article->code} is yours to write", $article->title, "/articles/{$article->id}", $request->user());
+            Notifier::send([$previous], 'assigned', "{$article->code} moved to {$to->name}", $article->title, "/articles/{$article->id}", $request->user());
+        }
+
+        return back()->with('success', $to->is($request->user()) ? 'It is yours now.' : 'Assigned.');
     }
 
     /**

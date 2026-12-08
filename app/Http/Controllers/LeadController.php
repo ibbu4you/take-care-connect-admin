@@ -200,6 +200,7 @@ class LeadController extends Controller
                 'update' => $request->user()->can('update', $lead),
                 'convert' => $request->user()->can('convert', $lead),
                 'book_interview' => $request->user()->can('create', Interview::class),
+                'open_deal' => $request->user()->can('deals.create'),
                 'delete' => $request->user()->can('delete', $lead),
             ],
         ]);
@@ -319,8 +320,10 @@ class LeadController extends Controller
             'then' => ['nullable', 'in:interview'],
         ]);
 
+        // Only somebody who works deals opens one: a deal made by someone with
+        // no access to the pipeline would be invisible to the person who made it.
         $client = $this->converter->convert($lead, $request->user(), [
-            'title' => $validated['deal_title'] ?? null,
+            'title' => $request->user()->can('deals.create') ? ($validated['deal_title'] ?? null) : null,
             'expected_value' => $validated['deal_value'] ?? null,
         ]);
 
@@ -497,9 +500,10 @@ class LeadController extends Controller
     {
         return User::query()
             ->active()
-            // Telecallers and the content team work leads too, so a lead can be
-            // handed to one.
-            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::CONTENT])
+            // Everybody who works a lead list, so a Sales Manager can hand a
+            // lead to one of their Sales Executives — the same list the import
+            // offers.
+            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER, Roles::CONTENT])
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn (User $user) => ['id' => $user->id, 'name' => $user->name]);

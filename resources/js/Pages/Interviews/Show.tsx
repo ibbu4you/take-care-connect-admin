@@ -377,7 +377,10 @@ export default function InterviewShow({
                 requiresArticle={interview.requires_article}
             />
 
+            {/* Keyed on the writer: reassigning them on this page starts the
+                dialog afresh, rather than handing over to the old one. */}
             <HandoverDialog
+                key={interview.content_owner?.id ?? 'none'}
                 open={handingOver}
                 onClose={() => setHandingOver(false)}
                 interviewId={interview.id}

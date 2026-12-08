@@ -55,9 +55,9 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         /*
-         | Render 403 and 404 as real pages inside the admin shell rather than
-         | as Laravel's bare error templates, so somebody who follows a stale
-         | link still has the sidebar and a way back.
+         | Render 403 and 404 (and, live, 500 and 503) as our own full-screen
+         | page rather than Laravel's bare templates, so somebody who follows a
+         | stale link still has a way back.
          */
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
             // A CSRF token that died in a background tab: bounce back to the
@@ -70,16 +70,44 @@ return Application::configure(basePath: dirname(__DIR__))
                     ->with('error', 'That page expired. Please try again.');
             }
 
-            if (! app()->environment('local')
-                && in_array($response->getStatusCode(), [403, 404, 500, 503], true)
-                && $request->header('X-Inertia')) {
-                return Inertia::render('Errors/Status', [
-                    'status' => $response->getStatusCode(),
-                ])
-                    ->toResponse($request)
-                    ->setStatusCode($response->getStatusCode());
+            /*
+             | Full page loads too — a mistyped address or a stale link opened
+             | in a new tab — not only clicks inside the app. JSON callers
+             | (the bell's poll, axios) keep the plain response. Locally the
+             | 500 keeps Laravel's debug page; 403 and 404 use ours, so the
+             | page can be seen while working on it.
+             */
+            $status = $response->getStatusCode();
+
+            // The proposal link a business was sent: an expired or withdrawn
+            // one gets a page written for them, not the staff error page with
+            // its talk of roles and its sign-in button.
+            if ($request->routeIs('proposals.shared') && in_array($status, [403, 404], true)) {
+                return response()->view('proposals.unavailable', ['expired' => $status === 403], $status);
             }
 
-            return $response;
+            $ours = app()->environment('local') ? [403, 404] : [403, 404, 500, 503];
+
+            if (! in_array($status, $ours, true) || $request->expectsJson()) {
+                return $response;
+            }
+
+            try {
+                // A record that does not exist fails before the Inertia
+                // middleware runs, so its shared props (who is signed in, what
+                // they may open) are missing. Without them a signed-in person
+                // was shown "Sign in" and no way back into the app.
+                if ($request->hasSession() && $request->session()->isStarted()) {
+                    Inertia::share(app(HandleInertiaRequests::class)->share($request));
+                }
+
+                return Inertia::render('Errors/Status', ['status' => $status])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            } catch (Throwable) {
+                // The page itself failed — the build missing mid-deploy, say.
+                // Laravel's own plain page is better than a blank one.
+                return $response;
+            }
         });
     })->create();

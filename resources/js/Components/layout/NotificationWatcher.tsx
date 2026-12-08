@@ -8,6 +8,15 @@ import type { SharedProps } from '@/types';
 /** How often an open tab asks whether anything new has arrived. */
 const POLL_MS = 20_000;
 
+/**
+ * Stop asking after this long without a click, key press or scroll.
+ *
+ * Every check is a request, and every request keeps the session alive — so a
+ * tab left open on a shared PC would never reach the idle sign-out. Pausing
+ * lets it expire as it should; any interaction resumes the checks at once.
+ */
+const IDLE_AFTER_MS = 15 * 60_000;
+
 /** Fired with the unread count so the bell can update without a page load. */
 export const UNREAD_EVENT = 'notifications:unread';
 
@@ -34,6 +43,9 @@ export function NotificationWatcher() {
     const { notify } = useToast();
     const storageKey = `tcc.lastNotificationAt.${userId ?? 'guest'}`;
     const busy = useRef(false);
+    /** Set once the server says this session is over; no more polling. */
+    const stopped = useRef(false);
+    const lastActive = useRef(Date.now());
 
     // Starting point for a browser that has never seen one: now. Anything that
     // arrives after this tab opened is new; the backlog is not chimed at.
@@ -49,7 +61,7 @@ export function NotificationWatcher() {
     }, [storageKey]);
 
     const check = useCallback(async () => {
-        if (busy.current || !userId) return;
+        if (busy.current || stopped.current || !userId) return;
         busy.current = true;
 
         try {
@@ -66,13 +78,27 @@ export function NotificationWatcher() {
 
             if (!Number.isNaN(seen) && created > seen) {
                 localStorage.setItem(storageKey, String(created));
+                const latestId = data.latest.id;
                 playChime();
                 notify(data.latest.title, 'info', {
-                    action: data.latest.url ? { label: 'Open', href: data.latest.url } : undefined,
+                    action: data.latest.url
+                        ? {
+                              label: 'Open',
+                              href: data.latest.url,
+                              // Opened from the pop-up is read, as it is from the list.
+                              onOpen: () => void axios.post(`/notifications/${latestId}/read`).catch(() => undefined),
+                          }
+                        : undefined,
                 });
             }
-        } catch {
-            // Offline, or signed out in another tab. The next tick tries again.
+        } catch (error) {
+            // Signed out, or the account switched off: stop asking. The next
+            // click takes them to the login page, with the reason.
+            const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+            if (status === 401 || status === 403 || status === 419) {
+                stopped.current = true;
+            }
+            // Otherwise offline for a moment: the next tick tries again.
         } finally {
             busy.current = false;
         }
@@ -83,7 +109,8 @@ export function NotificationWatcher() {
         void check();
 
         const timer = window.setInterval(() => {
-            if (!document.hidden) void check();
+            const idle = Date.now() - lastActive.current > IDLE_AFTER_MS;
+            if (!document.hidden && !idle) void check();
         }, POLL_MS);
 
         const onVisible = () => {
@@ -106,21 +133,35 @@ export function NotificationWatcher() {
         lastCount.current = unreadOnPage;
     }, [unreadOnPage, check]);
 
+    // Anything the person does counts as activity; coming back from idle
+    // checks straight away rather than waiting for the next tick.
+    useEffect(() => {
+        const onActivity = () => {
+            const wasIdle = Date.now() - lastActive.current > IDLE_AFTER_MS;
+            lastActive.current = Date.now();
+            if (wasIdle) void check();
+        };
+        const events = ['pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart'] as const;
+        events.forEach((name) => window.addEventListener(name, onActivity, { passive: true }));
+
+        return () => events.forEach((name) => window.removeEventListener(name, onActivity));
+    }, [check]);
+
     // Browsers allow sound only after an interaction with the page.
     useEffect(() => {
+        // Click and touchend, not pointerdown: phones (iOS above all) do not
+        // count a touch's pointerdown as permission to play sound.
+        const events = ['click', 'touchend', 'keydown'] as const;
+        const detach = () => events.forEach((name) => window.removeEventListener(name, unlock));
         const unlock = () => {
-            unlockAudio();
-            window.removeEventListener('pointerdown', unlock);
-            window.removeEventListener('keydown', unlock);
+            void unlockAudio().then((allowed) => {
+                if (allowed) detach();
+            });
         };
 
-        window.addEventListener('pointerdown', unlock);
-        window.addEventListener('keydown', unlock);
+        events.forEach((name) => window.addEventListener(name, unlock));
 
-        return () => {
-            window.removeEventListener('pointerdown', unlock);
-            window.removeEventListener('keydown', unlock);
-        };
+        return detach;
     }, []);
 
     return null;

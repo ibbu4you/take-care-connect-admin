@@ -19,7 +19,7 @@ interface Props {
  * and when it is due. Everything else is filled in on the article itself.
  */
 export function NewArticleDialog({ open, onClose, categories, writers, canAssign }: Props) {
-    const { data, setData, post, processing, errors, reset } = useForm({
+    const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
         title: '',
         target_type: 'post',
         category_id: '',
@@ -30,6 +30,7 @@ export function NewArticleDialog({ open, onClose, categories, writers, canAssign
 
     function close() {
         reset();
+        clearErrors();
         onClose();
     }
 

@@ -201,17 +201,19 @@ class InterviewController extends Controller
         });
 
         $when = $interview->scheduled_at?->format('D j M, g:ia');
+        // One message, not two, for somebody taking it and writing it up.
+        $alsoWriting = $interview->contentOwner !== null && $interview->contentOwner->is($interview->anchor);
 
         Notifier::send(
             [$interview->anchor],
             'assigned',
             "New interview: {$interview->title}",
-            $when,
+            $alsoWriting ? ltrim("{$when}. You write it up too.", '. ') : $when,
             "/interviews/{$interview->id}",
             $request->user(),
         );
 
-        if ($interview->contentOwner !== null) {
+        if ($interview->contentOwner !== null && ! $alsoWriting) {
             Notifier::send(
                 [$interview->contentOwner],
                 'assigned',
@@ -445,13 +447,51 @@ class InterviewController extends Controller
             ]);
         }
 
+        $column = match ($validated['role']) {
+            'content' => 'content_owner_id',
+            'creative' => 'creative_owner_id',
+            default => 'anchor_id',
+        };
+        $previous = $interview->{$column} ? User::find($interview->{$column}) : null;
+        $to = User::findOrFail($validated['assigned_to']);
+
         $this->handovers->assign(
             $interview,
-            User::findOrFail($validated['assigned_to']),
+            $to,
             $request->user(),
             $validated['role'],
             $validated['brief'] ?? null,
         );
+
+        // "Once assigned, they hear about it" holds for a reassignment too —
+        // and whoever had it is told it has gone, or they keep preparing.
+        if ($previous === null || $previous->isNot($to)) {
+            $job = match ($validated['role']) {
+                'content' => 'writing up',
+                'creative' => 'making the reels and posters for',
+                default => 'taking',
+            };
+            $when = $interview->scheduled_at?->format('D j M, g:ia');
+
+            Notifier::send(
+                [$to],
+                'assigned',
+                "You are now {$job}: {$interview->title}",
+                $validated['brief'] ?? $when,
+                "/interviews/{$interview->id}",
+                $request->user(),
+            );
+
+            // No link when they can no longer open it: it would only say "no access".
+            Notifier::send(
+                [$previous],
+                'assigned',
+                "{$interview->code} moved to {$to->name}",
+                "You are no longer {$job} {$interview->title}.",
+                $previous?->can('view', $interview->fresh()) ? "/interviews/{$interview->id}" : null,
+                $request->user(),
+            );
+        }
 
         return back()->with('success', 'Reassigned.');
     }
@@ -488,6 +528,16 @@ class InterviewController extends Controller
                 ->get()
                 ->each->delete();
         });
+
+        $what = $validated['stage'] === InterviewStage::NoShow->value ? 'marked a no-show' : 'cancelled';
+        Notifier::send(
+            $this->peopleOn($interview),
+            'reminder',
+            "{$interview->code} {$what}: {$interview->title}",
+            $validated['reason'],
+            "/interviews/{$interview->id}",
+            $request->user(),
+        );
 
         return back()->with('success', 'Updated.');
     }
@@ -552,6 +602,19 @@ class InterviewController extends Controller
             }
         });
 
+        if ($target === InterviewStage::Rescheduled) {
+            $interview->refresh();
+
+            Notifier::send(
+                $this->peopleOn($interview),
+                'reminder',
+                "{$interview->code} moved to ".$interview->scheduled_at?->format('D j M, g:ia'),
+                trim($interview->title.(filled($validated['note'] ?? null) ? ' — '.$validated['note'] : '')),
+                "/interviews/{$interview->id}",
+                $request->user(),
+            );
+        }
+
         return back()->with('success', $target === InterviewStage::Rescheduled ? 'Rescheduled.' : 'Marked published.');
     }
 
@@ -570,6 +633,20 @@ class InterviewController extends Controller
         $last = array_pop($items);
 
         return implode(', ', $items).' and '.$last;
+    }
+
+    /**
+     * Everybody working on this interview: who takes it, who writes it up,
+     * who makes the social pieces, and who booked it. Notifier drops the
+     * person acting and any duplicates.
+     *
+     * @return list<User|null>
+     */
+    private function peopleOn(Interview $interview): array
+    {
+        $interview->loadMissing(['anchor', 'contentOwner', 'creativeOwner', 'scheduler']);
+
+        return [$interview->anchor, $interview->contentOwner, $interview->creativeOwner, $interview->scheduler];
     }
 
     /**
@@ -729,19 +806,17 @@ class InterviewController extends Controller
     }
 
     /**
-     * Delete an interview nothing has been made from yet. Pending follow-ups
-     * and unfinished assignments go with it.
+     * Delete an interview nothing has been made from yet.
+     *
+     * A soft delete: its record of who it was assigned to stays with it, so a
+     * restore brings the whole story back.
      */
     public function destroy(Request $request, Interview $interview): RedirectResponse
     {
         $this->authorize('delete', $interview);
 
         $code = $interview->code;
-
-        DB::transaction(function () use ($interview) {
-            $interview->assignments()->delete();
-            $interview->delete();
-        });
+        $interview->delete();
 
         return redirect()->route('interviews.index')->with('success', "{$code} removed.");
     }

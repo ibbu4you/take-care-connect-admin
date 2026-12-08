@@ -72,7 +72,7 @@ class PerformanceController extends Controller
     private function anchors(Carbon $from, Carbon $to): array
     {
         return $this->table(
-            $this->withRole(Roles::ANCHOR)->map(function (User $person) use ($from, $to): array {
+            $this->interviewers($from, $to)->map(function (User $person) use ($from, $to): array {
                 $conducted = Interview::where('anchor_id', $person->id)
                     ->whereBetween('conducted_at', [$from, $to])
                     ->get();
@@ -299,6 +299,20 @@ class PerformanceController extends Controller
     /**
      * @return Collection<int, User>
      */
+    /**
+     * Who takes interviews: every anchor, plus anyone from the content team
+     * who conducted one in the window — they take interviews too, and their
+     * work would otherwise be credited nowhere.
+     */
+    private function interviewers(Carbon $from, Carbon $to): Collection
+    {
+        $content = User::query()->active()->role(Roles::CONTENT)
+            ->whereIn('id', Interview::query()->whereBetween('conducted_at', [$from, $to])->select('anchor_id'))
+            ->get();
+
+        return $this->withRole(Roles::ANCHOR)->merge($content)->unique('id')->sortBy('name')->values();
+    }
+
     private function withRole(string $role): Collection
     {
         return User::query()->active()->role($role)->orderBy('name')->get();

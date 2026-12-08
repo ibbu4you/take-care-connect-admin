@@ -1,7 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Eye, ExternalLink, FileText, Globe, PenLine, Plus, Search } from 'lucide-react';
 import { NewArticleDialog } from '@/Components/articles/NewArticleDialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StatCard, StatGrid } from '@/Components/data/StatCard';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
@@ -33,6 +33,15 @@ export default function ArticlesIndex({ articles, filters, stages, writers, coun
     const [creating, setCreating] = useState(
         () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('new'),
     );
+
+    // Take "?new=1" back out of the address once it has done its job, or the
+    // browser's Back button from the new article would open the dialog again.
+    useEffect(() => {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has('new')) return;
+        url.searchParams.delete('new');
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }, []);
 
     function applyFilters(next: Partial<IndexProps['filters']>) {
         router.get(

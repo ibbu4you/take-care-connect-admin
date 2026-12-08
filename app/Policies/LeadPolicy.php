@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Lead;
 use App\Models\User;
+use App\Support\Roles;
 use App\Support\Scope;
 
 /**
@@ -73,7 +74,7 @@ class LeadPolicy
      * point of writing prospects down in the first place. A converted lead is
      * never deletable: it is the provenance of a live client.
      *
-     * Somebody who sees every lead (an Admin) may delete any of them; everybody
+     * An Admin may delete any of them; everybody
      * else only the leads they own — or added and nobody has taken on yet. The
      * permission alone used to be enough, so one salesperson could delete
      * another's list.
@@ -88,7 +89,9 @@ class LeadPolicy
             return false;
         }
 
-        if (Scope::seesEverything($actor, 'leads')) {
+        // Admin only. Seeing every lead is not enough: a Sales Manager sees the
+        // whole team's list to coach it, and could otherwise wipe it in bulk.
+        if ($actor->hasRole(Roles::ADMIN)) {
             return true;
         }
 

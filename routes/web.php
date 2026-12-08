@@ -508,3 +508,17 @@ Route::get('/p/{proposal}', [ProposalController::class, 'shared'])
     ->name('proposals.shared');
 
 Route::get('/', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'));
+
+/*
+ | Any address nothing else matched.
+ |
+ | Without this an unknown URL 404s before the web middleware runs — no
+ | session, so the error page cannot tell a signed-in person from a stranger
+ | and shows them "Sign in" with no sidebar. Going through a route runs the
+ | middleware first.
+ */
+// Every method, not only GET: Route::fallback() is GET-only, so a POST to an
+// unknown address answered "405 method not allowed" instead of 404.
+Route::any('{fallbackPlaceholder}', fn () => abort(404))
+    ->where('fallbackPlaceholder', '.*')
+    ->fallback();

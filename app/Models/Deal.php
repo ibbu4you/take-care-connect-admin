@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Support\Auditable;
 use App\Support\Settings;
 use App\Support\Workflow\PipelineStage;
+use App\Support\Workflow\ProposalStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -186,6 +187,23 @@ class Deal extends Model
     public function proposals(): HasMany
     {
         return $this->hasMany(Proposal::class)->orderByDesc('version');
+    }
+
+    /**
+     * Why this deal cannot be deleted, or null when it can.
+     *
+     * Its proposals go with it, and they cannot be brought back. One the
+     * client has seen is the record of what was offered, so the deal stays.
+     */
+    public function deletionBlocker(): ?string
+    {
+        $seen = $this->proposals()
+            ->whereIn('status', [ProposalStatus::Sent, ProposalStatus::Accepted, ProposalStatus::Declined])
+            ->count();
+
+        return $seen > 0
+            ? 'It has '.$seen.' '.($seen === 1 ? 'proposal' : 'proposals').' that went to the client, so the record is kept. Close the deal as lost instead.'
+            : null;
     }
 
     /** The next step is past its date and the deal is still open. */

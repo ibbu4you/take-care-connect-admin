@@ -212,11 +212,6 @@ class Interview extends Model
     }
 
     /**
-     * Posters, reels and edits cut from this interview.
-     *
-     * @return MorphMany<Deliverable, $this>
-     */
-    /**
      * Why this interview cannot be deleted, or null when it can.
      *
      * An article or creative work made from it is work somebody did; deleting
@@ -235,6 +230,11 @@ class Interview extends Model
         return $parts === [] ? null : 'It has '.implode(' and ', $parts).' made from it. Delete those first, or cancel the interview instead.';
     }
 
+    /**
+     * Posters, reels and edits cut from this interview.
+     *
+     * @return MorphMany<Deliverable, $this>
+     */
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'deliverable_of')->orderBy('slot_number');

@@ -42,15 +42,35 @@ export function setSoundEnabled(on: boolean): void {
     }
 }
 
-/** Call from a click or key press so later chimes are allowed to play. */
-export function unlockAudio(): void {
+/**
+ * Call from a click, tap or key press so later chimes are allowed to play.
+ * Resolves true once sound really is allowed — a touch that the browser did
+ * not count as permission leaves it false, and the next gesture tries again.
+ */
+export async function unlockAudio(): Promise<boolean> {
     const ctx = audio();
-    if (ctx && ctx.state === 'suspended') void ctx.resume();
+    if (!ctx) return false;
+
+    if (ctx.state === 'suspended') {
+        try {
+            await ctx.resume();
+        } catch {
+            return false;
+        }
+    }
+
+    return ctx.state === 'running';
 }
 
 /** Play the chime. `force` plays it even when sound is switched off (a preview). */
 export function playChime(force = false): void {
     if (!force && !soundEnabled()) return;
+
+    // Before the first interaction the browser holds sound back. Scheduling
+    // the notes anyway would queue them to blurt out on the first click, long
+    // after the notification they were for — so skip, unless this is the
+    // preview button, which is itself a click.
+    if (!force && context?.state !== 'running') return;
 
     const ctx = audio();
     if (!ctx) return;

@@ -82,12 +82,14 @@ function Breadcrumb() {
 function NotificationBell() {
     // Read from the shared props rather than fetched: the server already knows
     // the number on every request, so asking again is a round trip for an int.
-    const { props } = usePage<SharedProps>();
+    const { props, url } = usePage<SharedProps>();
     const fromPage = props.notifications?.unread ?? 0;
 
     // The page's count, then whatever the watcher hears between page loads.
     const [unread, setUnread] = useState(fromPage);
-    useEffect(() => setUnread(fromPage), [fromPage]);
+    // Every page visit, not only when the number differs from the last page:
+    // the watcher may have moved it in between.
+    useEffect(() => setUnread(fromPage), [fromPage, url]);
     useEffect(() => {
         const onUnread = (event: Event) => setUnread((event as CustomEvent<number>).detail);
         window.addEventListener(UNREAD_EVENT, onUnread);
@@ -105,7 +107,7 @@ function NotificationBell() {
 
             {unread > 0 && (
                 <span
-                    className="pointer-events-none absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-card"
+                    className="pointer-events-none absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground ring-2 ring-card"
                     aria-hidden="true"
                 >
                     {unread > 99 ? '99+' : unread}

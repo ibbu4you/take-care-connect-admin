@@ -16,7 +16,7 @@ export type ToastTone = 'success' | 'error' | 'info';
 
 export interface ToastOptions {
     /** A link shown on the toast, e.g. "Open" for a new notification. */
-    action?: { label: string; href: string };
+    action?: { label: string; href: string; onOpen?: () => void };
 }
 
 interface Toast {
@@ -141,6 +141,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
                     <button
                         type="button"
                         onClick={() => {
+                            toast.action!.onOpen?.();
                             router.visit(toast.action!.href);
                             onDismiss();
                         }}

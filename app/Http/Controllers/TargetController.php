@@ -217,8 +217,11 @@ class TargetController extends Controller
             ->sortByDesc('won')
             ->values();
 
-        $position = $board->search(fn (array $entry) => $entry['id'] === $user->id);
-        $ahead = $position !== false && $position > 0 ? $board[$position - 1] : null;
+        // Ranked by value, ties sharing a place: three people on ₹0 are all
+        // level, not first, second and third in whatever order the rows came.
+        $mine = $board->firstWhere('id', $user->id);
+        $position = $mine === null ? false : $board->where('won', '>', $mine['won'])->count();
+        $ahead = $mine === null ? null : $board->where('won', '>', $mine['won'])->sortBy('won')->first();
 
         return [
             'days_in_month' => $daysInMonth,
@@ -238,9 +241,11 @@ class TargetController extends Controller
             'rank' => $position === false ? null : [
                 'position' => $position + 1,
                 'of' => $board->count(),
+                // Top on their own merit — not merely level with everyone on nothing.
+                'leading' => $position === 0 && $mine['won'] > 0,
                 // Named only to say who to catch — the leaderboard shows the same.
                 'next_name' => $ahead['name'] ?? null,
-                'gap' => $ahead ? round($ahead['won'] - $actual, 2) : null,
+                'gap' => $ahead ? round($ahead['won'] - $mine['won'], 2) : null,
             ],
             'incentive_at_target' => $commission > 0 && $target > 0 ? round($target * $commission / 100, 2) : null,
         ];

@@ -264,6 +264,7 @@ class DealController extends Controller
                 'propose' => $request->user()->can('proposals.create') && $request->user()->can('view', $deal),
                 'delete' => $request->user()->can('delete', $deal),
             ],
+            'deleteBlocker' => $request->user()->can('deals.delete') ? $deal->deletionBlocker() : null,
         ]);
     }
 

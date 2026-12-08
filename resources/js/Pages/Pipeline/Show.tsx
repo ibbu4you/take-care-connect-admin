@@ -96,6 +96,7 @@ interface ShowProps {
     channels: string[];
     activityTypes: ActivityTypeOption[];
     can: { update: boolean; move: boolean; close: boolean; propose: boolean; delete: boolean };
+    deleteBlocker: string | null;
 }
 
 interface ActivityTypeOption {
@@ -104,7 +105,7 @@ interface ActivityTypeOption {
     outcomes: Array<{ value: string; label: string }>;
 }
 
-export default function DealShow({ deal, stages, activityTypes, can }: ShowProps) {
+export default function DealShow({ deal, stages, activityTypes, can, deleteBlocker }: ShowProps) {
     const [closing, setClosing] = useState<'won' | 'lost' | null>(null);
     const closed = deal.outcome !== null;
 
@@ -142,7 +143,7 @@ export default function DealShow({ deal, stages, activityTypes, can }: ShowProps
                             url={`/deals/${deal.id}`}
                             name={deal.code}
                             canDelete={can.delete}
-                            blocker={null}
+                            blocker={deleteBlocker}
                             label="Delete deal"
                             description={
                                 deal.outcome === 'won'

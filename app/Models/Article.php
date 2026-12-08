@@ -168,18 +168,29 @@ class Article extends Model
     }
 
     /**
+     * Why this article cannot be deleted, or null when it can.
+     *
+     * Posters or reels made from it are work somebody did, and may already be
+     * posted; deleting the article would leave them attached to nothing.
+     */
+    public function deletionBlocker(): ?string
+    {
+        if ($this->stage === ArticleStage::Published) {
+            return 'It is published and live on the website, so the record is kept.';
+        }
+
+        $work = $this->deliverables()->count();
+
+        return $work > 0
+            ? 'It has '.$work.' '.($work === 1 ? 'piece' : 'pieces').' of creative work made from it. Delete those first.'
+            : null;
+    }
+
+    /**
      * Social work commissioned off the finished article.
      *
      * @return MorphMany<Deliverable, $this>
      */
-    /** Why this article cannot be deleted, or null when it can. */
-    public function deletionBlocker(): ?string
-    {
-        return $this->stage === ArticleStage::Published
-            ? 'It is published and live on the website, so the record is kept.'
-            : null;
-    }
-
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'deliverable_of')->orderBy('slot_number');

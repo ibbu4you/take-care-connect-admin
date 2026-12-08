@@ -50,6 +50,7 @@ interface ShowProps {
     };
     threshold: number;
     can: { edit: boolean; submit: boolean; approve: boolean; send: boolean; respond: boolean; delete: boolean };
+    deleteBlocker: string | null;
 }
 
 /** The path a proposal takes, drawn so everybody can see where this one is. */
@@ -67,7 +68,7 @@ function stepIndex(status: string): number {
     return 3;
 }
 
-export default function ProposalShow({ proposal, deal, threshold, can }: ShowProps) {
+export default function ProposalShow({ proposal, deal, threshold, can, deleteBlocker }: ShowProps) {
     const { user } = usePermissions();
     const [sendingBack, setSendingBack] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -144,13 +145,9 @@ export default function ProposalShow({ proposal, deal, threshold, can }: ShowPro
                             url={`/proposals/${proposal.id}`}
                             name={proposal.code}
                             canDelete={can.delete}
-                            blocker={null}
+                            blocker={deleteBlocker}
                             label="Delete proposal"
-                            description={
-                                proposal.status === 'accepted'
-                                    ? 'This proposal was accepted — it is the record of the price agreed. The deal stays. The deletion is recorded in the audit log.'
-                                    : 'The deal stays; only this proposal goes. If the link was already sent, it stops working. The deletion is recorded in the audit log.'
-                            }
+                            description="The deal stays; only this proposal goes. The deletion is recorded in the audit log."
                         />
                     </>
                 }

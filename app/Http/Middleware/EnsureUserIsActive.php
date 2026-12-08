@@ -25,6 +25,14 @@ class EnsureUserIsActive
         $user = $request->user();
 
         if ($user && ! $user->is_active) {
+            // A background call (the bell's poll) is refused but signs nobody
+            // out: doing it here would spend the "deactivated" message on a
+            // request nobody sees, and the next click would land on a login
+            // page with no explanation. That click gets the full treatment.
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Your account has been deactivated.'], 403);
+            }
+
             Auth::guard('web')->logout();
 
             $request->session()->invalidate();

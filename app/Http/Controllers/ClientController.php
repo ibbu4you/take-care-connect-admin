@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Client;
 use App\Models\Deal;
 use App\Models\FollowUp;
+use App\Models\Lead;
 use App\Models\User;
 use App\Support\Csv;
 use App\Support\Roles;
+use App\Support\Workflow\LeadStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -350,6 +352,9 @@ class ClientController extends Controller
 
     public function destroy(Request $request, Client $client): RedirectResponse
     {
+        // Before the blocker: its message names the client and counts its work.
+        $this->authorize('view', $client);
+
         if ($blocker = $client->deletionBlocker()) {
             abort_unless($request->user()->can('clients.delete'), 403);
 
@@ -410,13 +415,25 @@ class ClientController extends Controller
     }
 
     /**
-     * Soft-delete a client and drop the follow-ups still planned against it.
-     * The deletion itself is written to the audit log by the model.
+     * Soft-delete a client, drop the follow-ups still planned against it and
+     * reopen the lead it was converted from. The deletion itself is written to
+     * the audit log by the model.
      */
     private function remove(Client $client): void
     {
         DB::transaction(function () use ($client) {
             FollowUp::where('client_id', $client->id)->where('state', 'pending')->delete();
+
+            // The lead it came from goes back to the list as Qualified. Left as
+            // "converted" it would point at a client that is gone, and could
+            // never be converted again or deleted.
+            Lead::where('converted_client_id', $client->id)->get()->each(
+                fn (Lead $lead) => $lead->forceFill([
+                    'status' => LeadStatus::Qualified,
+                    'converted_client_id' => null,
+                    'converted_at' => null,
+                ])->save(),
+            );
 
             $client->delete();
         });

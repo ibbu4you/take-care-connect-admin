@@ -237,7 +237,7 @@ class LeadImportController extends Controller
     {
         $known = [];
 
-        foreach (Lead::withTrashed()->whereNotNull('phone_normalized')->pluck('phone_normalized') as $digits) {
+        foreach (Lead::query()->whereNotNull('phone_normalized')->pluck('phone_normalized') as $digits) {
             $key = $this->phoneKey($digits);
 
             if ($key !== null) {

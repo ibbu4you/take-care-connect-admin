@@ -77,7 +77,7 @@ interface ShowProps {
     };
     statuses: Option[];
     outcomes: Outcome[];
-    can: { update: boolean; convert: boolean; delete: boolean; book_interview: boolean };
+    can: { update: boolean; convert: boolean; delete: boolean; book_interview: boolean; open_deal: boolean };
 }
 
 interface Outcome {
@@ -312,6 +312,7 @@ export default function LeadShow({ lead, statuses, outcomes, can }: ShowProps) {
                 onClose={() => setConverting(false)}
                 lead={lead}
                 canBookInterview={can.book_interview}
+                canOpenDeal={can.open_deal}
             />
 
             <ConfirmDialog
@@ -700,11 +701,13 @@ function ConvertDialog({
     onClose,
     lead,
     canBookInterview,
+    canOpenDeal,
 }: {
     open: boolean;
     onClose: () => void;
     lead: ShowProps['lead'];
     canBookInterview: boolean;
+    canOpenDeal: boolean;
 }) {
     const { data, setData, post, processing, errors, transform } = useForm({
         deal_title: '',
@@ -754,30 +757,34 @@ function ConvertDialog({
                     quiet in week one.
                 </p>
 
-                <Field
-                    label="Open a deal at the same time?"
-                    htmlFor="deal_title"
-                    error={errors.deal_title}
-                    hint="Optional. Leave blank to convert without one."
-                >
-                    <Input
-                        id="deal_title"
-                        value={data.deal_title}
-                        onChange={(event) => setData('deal_title', event.target.value)}
-                        placeholder="Three-interview feature package"
-                    />
-                </Field>
-
-                {data.deal_title.trim() !== '' && (
-                    <Field label="Expected value" htmlFor="deal_value" error={errors.deal_value} hint="In rupees.">
+                {canOpenDeal && (
+                    <>
+                        <Field
+                        label="Open a deal at the same time?"
+                        htmlFor="deal_title"
+                        error={errors.deal_title}
+                        hint="Optional. Leave blank to convert without one."
+                    >
                         <Input
-                            id="deal_value"
-                            type="number"
-                            min={0}
-                            value={data.deal_value}
-                            onChange={(event) => setData('deal_value', event.target.value)}
+                            id="deal_title"
+                            value={data.deal_title}
+                            onChange={(event) => setData('deal_title', event.target.value)}
+                            placeholder="Three-interview feature package"
                         />
-                    </Field>
+                        </Field>
+
+                        {data.deal_title.trim() !== '' && (
+                        <Field label="Expected value" htmlFor="deal_value" error={errors.deal_value} hint="In rupees.">
+                            <Input
+                                id="deal_value"
+                                type="number"
+                                min={0}
+                                value={data.deal_value}
+                                onChange={(event) => setData('deal_value', event.target.value)}
+                            />
+                        </Field>
+                    )}
+                    </>
                 )}
             </div>
         </Dialog>

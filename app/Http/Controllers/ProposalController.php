@@ -187,8 +187,9 @@ class ProposalController extends Controller
                 'approve' => $this->mayApprove($user, $proposal),
                 'send' => $writable && $proposal->status === ProposalStatus::Approved,
                 'respond' => $writable && $proposal->status === ProposalStatus::Sent,
-                'delete' => $user->can('proposals.delete'),
+                'delete' => $user->can('proposals.delete') && $proposal->deletionBlocker() === null,
             ],
+            'deleteBlocker' => $user->can('proposals.delete') ? $proposal->deletionBlocker() : null,
         ]);
     }
 
@@ -196,6 +197,9 @@ class ProposalController extends Controller
     public function destroy(Request $request, Proposal $proposal): RedirectResponse
     {
         abort_unless($request->user()->can('proposals.delete'), 403);
+        // Holding the permission is not enough: it has to be one they can see.
+        $this->authorizeView($request->user(), $proposal);
+        abort_if($proposal->deletionBlocker() !== null, 403);
 
         $code = $proposal->code;
         $deal = $proposal->deal;

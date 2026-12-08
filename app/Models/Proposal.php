@@ -76,6 +76,19 @@ class Proposal extends Model
         return (float) $this->discount_percent > Settings::int('sales.discount_approval_percent');
     }
 
+    /**
+     * Why this proposal cannot be deleted, or null when it can.
+     *
+     * Once it has gone to the client it is the record of what was offered —
+     * and the client may still hold the link to it.
+     */
+    public function deletionBlocker(): ?string
+    {
+        return in_array($this->status, [ProposalStatus::Sent, ProposalStatus::Accepted, ProposalStatus::Declined], true)
+            ? 'It has gone to the client, so the record of what was offered is kept.'
+            : null;
+    }
+
     /** @return BelongsTo<Deal, $this> */
     public function deal(): BelongsTo
     {

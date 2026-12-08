@@ -67,8 +67,13 @@ export interface Personal {
     path: PathDeal[];
     history: Array<{ period: string; label: string; won: number; target: number; hit: boolean }>;
     streak: number;
-    rank: { position: number; of: number; next_name: string | null; gap: number | null } | null;
+    rank: { position: number; of: number; leading: boolean; next_name: string | null; gap: number | null } | null;
     incentive_at_target: number | null;
+}
+
+/** "1 day", "5 days". */
+function daysText(n: number): string {
+    return `${n} ${n === 1 ? 'day' : 'days'}`;
 }
 
 const MILESTONES = [
@@ -198,8 +203,8 @@ function Hero({
     return (
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-primary-dark p-6 text-primary-foreground shadow-sm sm:p-8">
             {/* Soft shapes behind the content, for depth. */}
-            <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/10" aria-hidden="true" />
-            <div className="pointer-events-none absolute -bottom-24 right-32 size-56 rounded-full bg-white/5" aria-hidden="true" />
+            <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-primary-foreground/10" aria-hidden="true" />
+            <div className="pointer-events-none absolute -bottom-24 right-32 size-56 rounded-full bg-primary-foreground/5" aria-hidden="true" />
 
             <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:gap-10">
                 <BigRing percent={target > 0 ? percent : 0} empty={target <= 0} />
@@ -281,7 +286,7 @@ function heroMessage(
             return {
                 icon: Trophy,
                 title: percent >= 120 ? 'Way past target — outstanding!' : 'Target smashed!',
-                body: `You are at ${percent}% with ${personal.days_left} days still to go. Every deal from here is pure bonus.`,
+                body: `You are at ${percent}% with ${daysText(personal.days_left)} still to go. Every deal from here is pure bonus.`,
             };
         case 'ahead':
             return {
@@ -294,7 +299,7 @@ function heroMessage(
                 icon: TrendingUp,
                 title: 'Right on pace',
                 body: perDay
-                    ? `About ${perDay} a day for the next ${personal.days_left} days gets you there. Stay on it.`
+                    ? `About ${perDay} a day for the next ${daysText(personal.days_left)} gets you there. Stay on it.`
                     : 'Keep going — you are right where you need to be.',
             };
         default:
@@ -304,14 +309,14 @@ function heroMessage(
                 body:
                     personal.pipeline_this_month > 0
                         ? `${moneyCompact(personal.remaining)} to go. Your deals due to close this month are worth ${moneyCompact(personal.pipeline_this_month)} — win them and you are there.`
-                        : `${moneyCompact(personal.remaining)} to go in ${personal.days_left} days. Line up the deals that can close this month.`,
+                        : `${moneyCompact(personal.remaining)} to go in ${daysText(personal.days_left)}. Line up the deals that can close this month.`,
             };
     }
 }
 
 function HeroChip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
     return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-sm backdrop-blur-sm">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-foreground/15 px-3 py-1.5 text-sm backdrop-blur-sm">
             <Icon className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="tabular">{children}</span>
         </span>
@@ -342,7 +347,7 @@ function BigRing({ percent, empty }: { percent: number; empty: boolean }) {
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
                 {empty ? (
-                    <TargetIcon className="size-10 text-white/70" aria-hidden="true" />
+                    <TargetIcon className="size-10 text-primary-foreground/70" aria-hidden="true" />
                 ) : (
                     <>
                         <span className="text-4xl font-bold tabular tracking-tight">{Math.round(percent)}%</span>
@@ -365,9 +370,9 @@ function MilestoneTrack({ percent, pacePercent }: { percent: number; pacePercent
 
     return (
         <div className="relative mt-8">
-            <div className="relative h-2.5 rounded-full bg-white/20">
+            <div className="relative h-2.5 rounded-full bg-primary-foreground/20">
                 <div
-                    className="h-full rounded-full bg-white transition-all duration-1000"
+                    className="h-full rounded-full bg-primary-foreground transition-all duration-1000"
                     style={{ width: `${filled}%` }}
                 />
                 {pacePercent !== null && pacePercent > 0 && pacePercent < 100 && (
@@ -389,7 +394,7 @@ function MilestoneTrack({ percent, pacePercent }: { percent: number; pacePercent
                             key={milestone.at}
                             className={cn(
                                 'absolute top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 transition-colors',
-                                reached ? 'border-white bg-white text-primary' : 'border-white/40 bg-primary',
+                                reached ? 'border-primary-foreground bg-primary-foreground text-primary' : 'border-primary-foreground/40 bg-primary',
                             )}
                             style={{ left: `${milestone.at === 100 ? 99 : milestone.at}%` }}
                             aria-hidden="true"
@@ -410,7 +415,7 @@ function MilestoneTrack({ percent, pacePercent }: { percent: number; pacePercent
                         className={cn(
                             'absolute -translate-x-1/2 whitespace-nowrap',
                             milestone.at === 100 && '-translate-x-full',
-                            percent >= milestone.at ? 'font-semibold text-white' : 'text-primary-foreground/60',
+                            percent >= milestone.at ? 'font-semibold text-primary-foreground' : 'text-primary-foreground/60',
                         )}
                         style={{ left: `${milestone.at === 100 ? 100 : milestone.at}%` }}
                     >
@@ -607,7 +612,9 @@ function stageTone(stage: string): Tone {
 /* ─── Side cards ──────────────────────────────────────────────────────── */
 
 function RankCard({ rank }: { rank: NonNullable<Personal['rank']> }) {
-    const leading = rank.position === 1;
+    const leading = rank.leading;
+    // Nobody ahead and not leading: everyone is level, usually on nothing yet.
+    const level = !leading && rank.next_name === null;
 
     return (
         <section className="rounded-xl border border-border bg-card p-5 shadow-xs">
@@ -623,12 +630,18 @@ function RankCard({ rank }: { rank: NonNullable<Personal['rank']> }) {
                 <div className="min-w-0">
                     <p className="text-sm text-muted-foreground">Team leaderboard</p>
                     <p className="font-semibold">
-                        {leading ? 'You are leading the team!' : `#${rank.position} of ${rank.of} this month`}
+                        {leading
+                            ? 'You are leading the team!'
+                            : level
+                              ? 'Everyone is level'
+                              : `#${rank.position} of ${rank.of}`}
                     </p>
                     <p className="mt-0.5 text-sm text-muted-foreground">
                         {leading
                             ? 'Stay on top — everyone is chasing you.'
-                            : rank.gap !== null && rank.gap > 0
+                            : level
+                              ? 'Nobody is ahead of you yet — the next deal won puts you on top.'
+                              : rank.gap !== null && rank.gap > 0
                               ? `${moneyCompact(rank.gap)} behind ${rank.next_name} — one deal could move you up.`
                               : `Level with ${rank.next_name} — the next deal decides it.`}
                     </p>

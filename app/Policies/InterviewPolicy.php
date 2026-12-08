@@ -60,10 +60,22 @@ class InterviewPolicy
         return $actor->can('interviews.create');
     }
 
-    /** Booking and rescheduling is the relationship manager's job. */
+    /**
+     * Booking and rescheduling is the relationship manager's job.
+     *
+     * Rescheduling moves everybody's diary, so it is for whoever booked the
+     * interview or is taking it — or somebody who oversees every interview and
+     * can move it between people (Admin). The content team see every interview
+     * and book their own, but that does not make another booking theirs to move.
+     */
     public function schedule(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.schedule') && $this->view($actor, $interview);
+        if (! $actor->can('interviews.schedule') || ! $this->view($actor, $interview)) {
+            return false;
+        }
+
+        return in_array($actor->getKey(), [$interview->scheduled_by, $interview->anchor_id], true)
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
     public function update(User $actor, Interview $interview): bool
@@ -98,12 +110,23 @@ class InterviewPolicy
             || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
+    /**
+     * Handing over is the interviewer's last word on the interview — the note
+     * and the choice of writer are theirs — so the same rule as `conduct`:
+     * the person who took it, or somebody who oversees every interview and can
+     * move it between people (Admin). The writer picked at booking, or whoever
+     * booked it, is on the interview but did not take it.
+     */
     public function handover(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.handover')
-            && $interview->kind->requiresArticle()
-            && $interview->stage === InterviewStage::Conducted
-            && $this->isParticipant($actor, $interview);
+        if (! $actor->can('interviews.handover')
+            || ! $interview->kind->requiresArticle()
+            || $interview->stage !== InterviewStage::Conducted) {
+            return false;
+        }
+
+        return $interview->anchor_id === $actor->getKey()
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
     public function reassign(User $actor, Interview $interview): bool

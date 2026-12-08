@@ -198,7 +198,6 @@ class Deliverable extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
-    /** @return HasMany<DeliverableFile, $this> */
     /** Why this creative work cannot be deleted, or null when it can. */
     public function deletionBlocker(): ?string
     {
@@ -207,6 +206,7 @@ class Deliverable extends Model
             : null;
     }
 
+    /** @return HasMany<DeliverableFile, $this> */
     public function files(): HasMany
     {
         return $this->hasMany(DeliverableFile::class)->orderByDesc('version');
