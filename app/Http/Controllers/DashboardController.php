@@ -14,6 +14,7 @@ use App\Models\Proposal;
 use App\Models\StageEvent;
 use App\Models\Target;
 use App\Models\User;
+use App\Support\Roles;
 use App\Support\Scope;
 use App\Support\Settings;
 use App\Support\Workflow\ArticleStage;
@@ -383,9 +384,11 @@ class DashboardController extends Controller
     {
         $month = [now()->startOfMonth(), now()->endOfMonth()];
 
-        // Somebody who sells but does not book interviews: deals won against
-        // their deals target, and the next three things to do on open deals.
-        if ($panels['sales'] && ! $panels['interviews']) {
+        // Somebody whose job is selling: deals won against their deals target,
+        // and the next three things to do on open deals. Sales Executives and
+        // Managers book interviews too now, but the deals are still the job —
+        // the Relationship Manager, who runs the interview diary, gets that.
+        if ($panels['sales'] && (! $panels['interviews'] || $user->hasAnyRole([Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER]))) {
             $deals = fn () => $this->scope(Deal::query(), $user, 'deals', ['owner_id']);
             $won = Deal::where('owner_id', $user->id)->won()->whereBetween('closed_at', $month)->count();
             $target = (int) (Target::where('user_id', $user->id)->where('period', Target::currentPeriod())->value('deals_target') ?? 0);

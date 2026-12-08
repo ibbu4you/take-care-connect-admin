@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Bell, ChevronRight, Menu, Search } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { UNREAD_EVENT } from '@/Components/layout/NotificationWatcher';
 import { activeHref, NAV } from '@/config/nav';
 import type { SharedProps } from '@/types';
 
@@ -82,7 +83,17 @@ function NotificationBell() {
     // Read from the shared props rather than fetched: the server already knows
     // the number on every request, so asking again is a round trip for an int.
     const { props } = usePage<SharedProps>();
-    const unread = props.notifications?.unread ?? 0;
+    const fromPage = props.notifications?.unread ?? 0;
+
+    // The page's count, then whatever the watcher hears between page loads.
+    const [unread, setUnread] = useState(fromPage);
+    useEffect(() => setUnread(fromPage), [fromPage]);
+    useEffect(() => {
+        const onUnread = (event: Event) => setUnread((event as CustomEvent<number>).detail);
+        window.addEventListener(UNREAD_EVENT, onUnread);
+
+        return () => window.removeEventListener(UNREAD_EVENT, onUnread);
+    }, []);
 
     return (
         <Link
@@ -94,9 +105,11 @@ function NotificationBell() {
 
             {unread > 0 && (
                 <span
-                    className="pointer-events-none absolute right-2.5 top-2.5 size-2 rounded-full bg-destructive ring-2 ring-card"
+                    className="pointer-events-none absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-card"
                     aria-hidden="true"
-                />
+                >
+                    {unread > 99 ? '99+' : unread}
+                </span>
             )}
         </Link>
     );

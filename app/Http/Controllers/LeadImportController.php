@@ -298,7 +298,7 @@ class LeadImportController extends Controller
     {
         return User::query()
             ->active()
-            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER])
+            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER, Roles::CONTENT])
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn (User $user) => ['id' => $user->id, 'name' => $user->name])

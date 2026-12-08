@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Interview;
 use App\Models\Lead;
 use App\Models\LeadCall;
 use App\Models\Note;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -105,6 +107,7 @@ class LeadController extends Controller
                 'create' => $request->user()->can('leads.create'),
                 'export' => $request->user()->can('leads.export'),
                 'import' => $request->user()->can('leads.import'),
+                'delete' => $request->user()->can('leads.delete'),
             ],
         ]);
     }
@@ -196,6 +199,7 @@ class LeadController extends Controller
             'can' => [
                 'update' => $request->user()->can('update', $lead),
                 'convert' => $request->user()->can('convert', $lead),
+                'book_interview' => $request->user()->can('create', Interview::class),
                 'delete' => $request->user()->can('delete', $lead),
             ],
         ]);
@@ -312,12 +316,21 @@ class LeadController extends Controller
         $validated = $request->validate([
             'deal_title' => ['nullable', 'string', 'max:255'],
             'deal_value' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            'then' => ['nullable', 'in:interview'],
         ]);
 
         $client = $this->converter->convert($lead, $request->user(), [
             'title' => $validated['deal_title'] ?? null,
             'expected_value' => $validated['deal_value'] ?? null,
         ]);
+
+        // "Convert & book interview": straight on to the booking form, with
+        // the new client and the lead's details already filled in.
+        if (($validated['then'] ?? null) === 'interview' && $request->user()->can('create', Interview::class)) {
+            return redirect()
+                ->route('interviews.create', ['client' => $client->id, 'lead' => $lead->id])
+                ->with('success', "{$client->name} is now a client. Now book the interview.");
+        }
 
         return redirect()
             ->route('clients.show', $client)
@@ -329,9 +342,76 @@ class LeadController extends Controller
         $this->authorize('delete', $lead);
 
         $name = $lead->name;
-        $lead->delete();
+        $this->remove($lead, $request->user());
 
         return redirect()->route('leads.index')->with('success', "{$name} removed.");
+    }
+
+    /**
+     * Delete several leads at once — a bad import, or a list of duplicates.
+     *
+     * Each lead is checked on its own: the ones this person may not delete
+     * (somebody else's, or already a client) are skipped and counted, not
+     * allowed to fail the whole batch.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['integer'],
+        ], ['ids.required' => 'Tick at least one lead to delete.']);
+
+        $user = $request->user();
+        $removed = 0;
+        $skipped = 0;
+
+        $leads = Lead::visibleTo($user)->whereIn('id', array_unique($validated['ids']))->get();
+        // Ids that are not visible at all count as skipped too.
+        $skipped += count(array_unique($validated['ids'])) - $leads->count();
+
+        foreach ($leads as $lead) {
+            if (! $user->can('delete', $lead)) {
+                $skipped++;
+
+                continue;
+            }
+
+            $this->remove($lead, $user);
+            $removed++;
+        }
+
+        if ($removed === 0) {
+            return back()->with('error', 'None of those leads could be deleted — converted leads and other people\'s leads are kept.');
+        }
+
+        $message = $removed === 1 ? '1 lead removed.' : "{$removed} leads removed.";
+
+        if ($skipped > 0) {
+            $message .= " {$skipped} kept — converted, or not yours.";
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * Soft-delete one lead, clear the calls still planned for it, and leave a
+     * line in the audit log saying who did it.
+     */
+    private function remove(Lead $lead, User $user): void
+    {
+        DB::transaction(function () use ($lead, $user) {
+            // A reminder to ring somebody who is no longer on the list is noise
+            // on the dashboard. Finished follow-ups stay as history.
+            $lead->followUps()->where('state', 'pending')->delete();
+
+            $lead->delete();
+
+            activity()
+                ->performedOn($lead)
+                ->causedBy($user)
+                ->withProperties(['code' => $lead->code, 'name' => $lead->name, 'owner_id' => $lead->owner_id])
+                ->log('lead deleted');
+        });
     }
 
     /**
@@ -417,8 +497,9 @@ class LeadController extends Controller
     {
         return User::query()
             ->active()
-            // Telecallers work leads too, so a lead can be handed to one.
-            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER])
+            // Telecallers and the content team work leads too, so a lead can be
+            // handed to one.
+            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::CONTENT])
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn (User $user) => ['id' => $user->id, 'name' => $user->name]);
@@ -449,7 +530,7 @@ class LeadController extends Controller
             // that shows one lead counts its own calls.
             'calls_count' => $lead->calls_count ?? null,
             'created_at' => $lead->created_at?->toIso8601String(),
-            'can' => ['edit' => $actor->can('update', $lead)],
+            'can' => ['edit' => $actor->can('update', $lead), 'delete' => $actor->can('delete', $lead)],
         ];
     }
 }

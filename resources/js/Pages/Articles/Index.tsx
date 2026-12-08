@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Eye, ExternalLink, FileText, Globe, PenLine, Search } from 'lucide-react';
+import { Eye, ExternalLink, FileText, Globe, PenLine, Plus, Search } from 'lucide-react';
+import { NewArticleDialog } from '@/Components/articles/NewArticleDialog';
 import { useState } from 'react';
 import { StatCard, StatGrid } from '@/Components/data/StatCard';
 import { PageHeader } from '@/Components/layout/PageHeader';
@@ -22,10 +23,16 @@ interface IndexProps {
     stages: Array<{ value: string; label: string }>;
     writers: Array<{ id: number; name: string }>;
     counts: { awaitingReview: number; mine: number; publishedThisMonth: number; open: number };
+    categories: Array<{ id: number; name: string }>;
+    can: { create: boolean; assign: boolean };
 }
 
-export default function ArticlesIndex({ articles, filters, stages, writers, counts }: IndexProps) {
+export default function ArticlesIndex({ articles, filters, stages, writers, counts, categories, can }: IndexProps) {
     const [search, setSearch] = useState(filters.search);
+    // Opened straight away when arriving from the queue's "New article" button.
+    const [creating, setCreating] = useState(
+        () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('new'),
+    );
 
     function applyFilters(next: Partial<IndexProps['filters']>) {
         router.get(
@@ -41,13 +48,31 @@ export default function ArticlesIndex({ articles, filters, stages, writers, coun
 
             <PageHeader
                 title="Articles"
-                subtitle="Everything the content team has written or is writing. An article is created automatically when a business interview is handed over."
+                subtitle="Everything the content team has written or is writing — from interview handovers, and pieces you start yourself."
                 actions={
-                    <Button asChild variant="outline">
-                        <Link href="/articles/queue">Queue view</Link>
-                    </Button>
+                    <>
+                        <Button asChild variant="outline">
+                            <Link href="/articles/queue">Queue view</Link>
+                        </Button>
+                        {can.create && (
+                            <Button onClick={() => setCreating(true)}>
+                                <Plus />
+                                New article
+                            </Button>
+                        )}
+                    </>
                 }
             />
+
+            {can.create && (
+                <NewArticleDialog
+                    open={creating}
+                    onClose={() => setCreating(false)}
+                    categories={categories}
+                    writers={writers}
+                    canAssign={can.assign}
+                />
+            )}
 
             <StatGrid count={4}>
                 <StatCard label="In review" value={counts.awaitingReview} icon={Eye} tone="warning" />

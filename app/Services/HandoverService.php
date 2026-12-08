@@ -61,7 +61,26 @@ class HandoverService
             ]);
         }
 
-        return DB::transaction(function () use ($interview, $by, $writer, $note): Article {
+        /*
+         | A writer chosen when the interview was booked.
+         |
+         | Handing over without picking one keeps that person rather than
+         | dropping the work into the shared queue — they were told it was
+         | coming to them. Not assigned a second time: the booking already
+         | recorded it.
+         */
+        $alreadyAssigned = false;
+
+        if ($interview->content_owner_id !== null && ($writer === null || $writer->is($interview->contentOwner))) {
+            $owner = User::find($interview->content_owner_id);
+
+            if ($owner !== null && $owner->is_active) {
+                $writer = $owner;
+                $alreadyAssigned = true;
+            }
+        }
+
+        return DB::transaction(function () use ($interview, $by, $writer, $note, $alreadyAssigned): Article {
             // Once only. "Already handed over" is not a no-op here, as it is
             // for an ordinary stage move: going through again would create a
             // second article for the same interview.
@@ -84,7 +103,9 @@ class HandoverService
             $article = $this->createArticle($interview, $by, $writer);
 
             if ($writer !== null) {
-                $this->assign($interview, $writer, $by, 'content', $note);
+                if (! $alreadyAssigned) {
+                    $this->assign($interview, $writer, $by, 'content', $note);
+                }
 
                 Notifier::send(
                     [$writer],

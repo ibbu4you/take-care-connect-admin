@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import {
     createContext,
@@ -13,19 +14,28 @@ import { cn } from '@/lib/utils';
 
 export type ToastTone = 'success' | 'error' | 'info';
 
+export interface ToastOptions {
+    /** A link shown on the toast, e.g. "Open" for a new notification. */
+    action?: { label: string; href: string };
+}
+
 interface Toast {
     id: number;
     message: string;
     tone: ToastTone;
+    action?: ToastOptions['action'];
 }
 
 interface ToastContextValue {
-    notify: (message: string, tone?: ToastTone) => void;
+    notify: (message: string, tone?: ToastTone, options?: ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const DISMISS_AFTER_MS = 4_000;
+
+/** A toast with a link stays longer, so there is time to click it. */
+const DISMISS_WITH_ACTION_MS = 9_000;
 
 /**
  * Transient messages.
@@ -53,7 +63,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const notify = useCallback(
-        (message: string, tone: ToastTone = 'success') => {
+        (message: string, tone: ToastTone = 'success', options: ToastOptions = {}) => {
             /*
              | Deduped on the message text.
              |
@@ -70,12 +80,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             }
 
             const id = nextId.current++;
-            visible.current = [...visible.current, { id, message, tone }];
+            const toast: Toast = { id, message, tone, action: options.action };
+            visible.current = [...visible.current, toast];
 
-            setToasts((current) => [...current, { id, message, tone }]);
+            setToasts((current) => [...current, toast]);
             timers.current.set(
                 id,
-                setTimeout(() => dismiss(id), DISMISS_AFTER_MS),
+                setTimeout(() => dismiss(id), options.action ? DISMISS_WITH_ACTION_MS : DISMISS_AFTER_MS),
             );
         },
         [dismiss],
@@ -124,7 +135,21 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     return (
         <div className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-card-hover animate-in slide-in-from-bottom-2 fade-in">
             <Icon className={cn('mt-0.5 size-4 shrink-0', className)} aria-hidden="true" />
-            <p className="flex-1 text-sm">{toast.message}</p>
+            <div className="flex-1">
+                <p className="text-sm">{toast.message}</p>
+                {toast.action && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            router.visit(toast.action!.href);
+                            onDismiss();
+                        }}
+                        className="mt-1 text-sm font-medium text-primary hover:underline"
+                    >
+                        {toast.action.label} →
+                    </button>
+                )}
+            </div>
             <button
                 type="button"
                 onClick={onDismiss}

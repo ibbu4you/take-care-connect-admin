@@ -20,6 +20,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Dialog } from '@/Components/ui/dialog';
 import { Field, Input, Select, Textarea } from '@/Components/ui/input';
@@ -85,13 +86,17 @@ interface EditorProps {
         review: boolean;
         approve: boolean;
         publish: boolean;
+        reopen: boolean;
+        take: boolean;
         export: boolean;
         assign: boolean;
         upload: boolean;
+        delete: boolean;
     };
+    deleteBlocker: string | null;
 }
 
-export default function ArticleEditor({ article, categories, writers, can }: EditorProps) {
+export default function ArticleEditor({ article, categories, writers, can, deleteBlocker }: EditorProps) {
     const [sendingBack, setSendingBack] = useState(false);
     const [publishing, setPublishing] = useState(false);
     const [showSource, setShowSource] = useState(false);
@@ -148,6 +153,15 @@ export default function ArticleEditor({ article, categories, writers, can }: Edi
                             </Link>
                         </Button>
 
+                        <DeleteButton
+                            url={`/articles/${article.id}`}
+                            name={article.code}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete article"
+                            description="The article and its drafts leave the queue. Its interview goes back to “conducted”, so it can be handed over again. The deletion is recorded in the audit log."
+                        />
+
                         {can.update && (
                             <Button variant="outline" onClick={() => save()} loading={processing} disabled={!isDirty}>
                                 <Save />
@@ -174,6 +188,13 @@ export default function ArticleEditor({ article, categories, writers, can }: Edi
                             </>
                         )}
 
+
+                        {can.reopen && (
+                            <Button variant="outline" onClick={() => act(`/articles/${article.id}/reopen`)}>
+                                <Undo2 />
+                                Reopen
+                            </Button>
+                        )}
 
                         {can.publish && (
                             <Button onClick={() => setPublishing(true)}>
@@ -316,6 +337,7 @@ export default function ArticleEditor({ article, categories, writers, can }: Edi
                         writer={article.writer}
                         writers={writers}
                         canAssign={can.assign}
+                        canTake={can.take}
                     />
 
                     <HistoryCard history={article.history} />
@@ -597,15 +619,19 @@ function WriterCard({
     writer,
     writers,
     canAssign,
+    canTake,
 }: {
     articleId: number;
     writer: { id: number; name: string } | null;
     writers: Array<{ id: number; name: string }>;
     canAssign: boolean;
+    canTake: boolean;
 }) {
     const [choice, setChoice] = useState('');
     const [saving, setSaving] = useState(false);
-    const { errors } = usePage<SharedProps>().props;
+    const { errors, auth } = usePage<SharedProps>().props;
+    const isMe = writer != null && writer.id === auth.user?.id;
+    const others = writers.filter((person) => person.id !== writer?.id);
 
     return (
         <Card>
@@ -613,20 +639,53 @@ function WriterCard({
                 <CardTitle>Writer</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-                <p className="text-sm">{writer ? writer.name : <span className="text-muted-foreground">Nobody yet</span>}</p>
+                <p className="text-sm">
+                    {writer ? (
+                        <>
+                            <span className="font-medium">{writer.name}</span>
+                            {isMe && <span className="text-muted-foreground"> (you)</span>}
+                        </>
+                    ) : (
+                        <span className="text-muted-foreground">Nobody yet</span>
+                    )}
+                </p>
 
-                {canAssign && (
+                {isMe && (
+                    <p className="rounded-control bg-primary/5 p-3 text-xs text-muted-foreground">
+                        This one is yours. Upload the draft, then send it for review — you can approve and publish it
+                        yourself.
+                    </p>
+                )}
+
+                {canTake && auth.user && (
+                    <Button
+                        type="button"
+                        className="w-full"
+                        loading={saving}
+                        onClick={() => {
+                            setSaving(true);
+                            router.post(
+                                `/articles/${articleId}/assign`,
+                                { writer_id: auth.user!.id },
+                                { preserveScroll: true, onFinish: () => setSaving(false) },
+                            );
+                        }}
+                    >
+                        Take it — I’ll write this
+                    </Button>
+                )}
+
+                {/* Nothing to choose when nobody else is on the team. */}
+                {canAssign && others.length > 0 && (
                     <div className="flex items-end gap-2">
                         <Field label="Give it to" htmlFor="assign_writer" error={errors.writer_id} className="min-w-0 flex-1">
                             <Select id="assign_writer" value={choice} onChange={(event) => setChoice(event.target.value)}>
                                 <option value="">Choose…</option>
-                                {writers
-                                    .filter((person) => person.id !== writer?.id)
-                                    .map((person) => (
-                                        <option key={person.id} value={person.id}>
-                                            {person.name}
-                                        </option>
-                                    ))}
+                                {others.map((person) => (
+                                    <option key={person.id} value={person.id}>
+                                        {person.name}
+                                    </option>
+                                ))}
                             </Select>
                         </Field>
                         <Button

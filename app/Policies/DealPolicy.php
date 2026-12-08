@@ -71,8 +71,9 @@ class DealPolicy
             && $this->view($actor, $deal);
     }
 
+    /** An Admin job: only Admin holds `deals.delete`. */
     public function delete(User $actor, Deal $deal): bool
     {
-        return $actor->can('deals.delete');
+        return $actor->can('deals.delete') && $this->view($actor, $deal);
     }
 }

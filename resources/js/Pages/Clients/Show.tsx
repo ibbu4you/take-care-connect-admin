@@ -17,6 +17,7 @@ import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Avatar, EmptyState, SectionDivider } from '@/Components/ui/misc';
 import { adminLayout } from '@/Layouts/AdminLayout';
 import { date, moneyCompact } from '@/lib/format';
@@ -58,10 +59,13 @@ interface ShowProps {
             outcome: string | null;
         }>;
     };
-    can: { update: boolean; createDeal: boolean; bookInterview: boolean; createProject: boolean };
+    can: { update: boolean; createDeal: boolean; bookInterview: boolean; createProject: boolean; delete: boolean };
+    /** Set for an Admin when the client has work behind it and so cannot be deleted. */
+    deleteBlocker: string | null;
 }
 
-export default function ClientShow({ client, can }: ShowProps) {
+export default function ClientShow({ client, can, deleteBlocker }: ShowProps) {
+
     // What this account has actually been worth, rather than what was hoped for.
     const won = client.deals
         .filter((deal) => deal.outcome === 'won')
@@ -101,6 +105,14 @@ export default function ClientShow({ client, can }: ShowProps) {
                                 </Link>
                             </Button>
                         )}
+                        <DeleteButton
+                            url={`/clients/${client.id}`}
+                            name={client.name}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete client"
+                            description="The client leaves the list, along with any follow-ups still planned for them. The deletion is recorded in the audit log."
+                        />
                         {can.update && (
                             <Button asChild>
                                 <Link href={`/clients/${client.id}/edit`}>

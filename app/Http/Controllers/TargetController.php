@@ -105,7 +105,145 @@ class TargetController extends Controller
             ],
             'commission' => $commission,
             'can' => ['manage' => $request->user()->can('targets.manage')],
+            // Somebody who sees only their own target gets a page about them —
+            // where they stand, what pace they need, and which deals get them
+            // there — instead of a one-row table.
+            'personal' => $user->canAny(['targets.view.all', 'targets.manage'])
+                ? null
+                : $this->personal($user, $period, $start, $end, $rows->first(), $commission),
         ]);
+    }
+
+    /**
+     * Everything the personal view needs beyond the row itself.
+     *
+     * @param  array<string, mixed>|null  $row
+     * @return array<string, mixed>
+     */
+    private function personal(User $user, string $period, Carbon $start, Carbon $end, ?array $row, int $commission): array
+    {
+        $target = (float) ($row['revenue_target'] ?? 0);
+        $actual = (float) ($row['revenue_actual'] ?? 0);
+
+        // How far through the month we are. A past month is over; a future
+        // one has not started.
+        $today = now();
+        $daysInMonth = $start->daysInMonth;
+        $dayOfMonth = match (true) {
+            $today->lt($start) => 0,
+            $today->gt($end) => $daysInMonth,
+            default => $today->day,
+        };
+        $daysLeft = max(0, $daysInMonth - $dayOfMonth + ($today->between($start, $end) ? 1 : 0));
+        $timePercent = (int) round($dayOfMonth / $daysInMonth * 100);
+
+        $remaining = max(0, $target - $actual);
+        $expectedByNow = $target * $dayOfMonth / $daysInMonth;
+
+        $pace = match (true) {
+            $target <= 0 => 'none',
+            $actual >= $target => 'hit',
+            $actual >= $expectedByNow * 1.05 => 'ahead',
+            $actual >= $expectedByNow * 0.9 => 'on_track',
+            default => 'behind',
+        };
+
+        // The deals that could still land this month, likeliest money first.
+        $open = Deal::where('owner_id', $user->id)
+            ->open()
+            ->with('client:id,name')
+            ->get(['id', 'code', 'title', 'client_id', 'stage', 'expected_value', 'probability', 'expected_close_on'])
+            ->sortByDesc(fn (Deal $deal) => [
+                $deal->expected_close_on !== null && $deal->expected_close_on->lte($end) ? 1 : 0,
+                $deal->weightedValue(),
+            ])
+            ->values();
+
+        $closingThisMonth = $open->filter(fn (Deal $deal) => $deal->expected_close_on !== null && $deal->expected_close_on->lte($end));
+
+        $path = $open->take(5)->map(fn (Deal $deal) => [
+            'id' => $deal->id,
+            'code' => $deal->code,
+            'title' => $deal->title,
+            'client' => $deal->client?->name,
+            'stage' => $deal->stage->value,
+            'stage_label' => $deal->stage->label(),
+            'value' => (float) $deal->expected_value,
+            'probability' => (int) ($deal->probability ?? 0),
+            'closes_on' => $deal->expected_close_on?->toDateString(),
+            'this_month' => $deal->expected_close_on !== null && $deal->expected_close_on->lte($end),
+        ])->all();
+
+        // The last six months, oldest first, for the streak and the bars.
+        $history = collect(range(5, 0))->map(function (int $monthsAgo) use ($user, $start) {
+            $month = $start->copy()->subMonthsNoOverflow($monthsAgo);
+            [$from, $to] = [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()];
+
+            $won = (float) Deal::where('owner_id', $user->id)->won()->whereBetween('closed_at', [$from, $to])->sum('actual_value');
+            $goal = (float) (Target::where('user_id', $user->id)->where('period', $month->format('Y-m'))->value('revenue_target') ?? 0);
+
+            return [
+                'period' => $month->format('Y-m'),
+                'label' => $month->format('M'),
+                'won' => $won,
+                'target' => $goal,
+                'hit' => $goal > 0 && $won >= $goal,
+            ];
+        });
+
+        // Months in a row the target was hit, counting back from last month
+        // (this one is not over yet — unless it is already hit).
+        $streak = 0;
+        foreach ($history->reverse()->values() as $i => $month) {
+            if ($i === 0 && ! $month['hit']) {
+                continue;
+            }
+            if (! $month['hit']) {
+                break;
+            }
+            $streak++;
+        }
+
+        // Where they stand among the people who sell, by value won.
+        $board = User::query()
+            ->active()
+            ->role([Roles::RELATIONSHIP_MANAGER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER])
+            ->get(['id', 'name'])
+            ->map(fn (User $person) => [
+                'id' => $person->id,
+                'name' => $person->name,
+                'won' => (float) Deal::where('owner_id', $person->id)->won()->whereBetween('closed_at', [$start, $end])->sum('actual_value'),
+            ])
+            ->sortByDesc('won')
+            ->values();
+
+        $position = $board->search(fn (array $entry) => $entry['id'] === $user->id);
+        $ahead = $position !== false && $position > 0 ? $board[$position - 1] : null;
+
+        return [
+            'days_in_month' => $daysInMonth,
+            'days_left' => $daysLeft,
+            'time_percent' => $timePercent,
+            'pace' => $pace,
+            'remaining' => round($remaining, 2),
+            'per_day_needed' => $daysLeft > 0 ? round($remaining / $daysLeft, 2) : null,
+            'expected_by_now' => round($expectedByNow, 2),
+            'pipeline_this_month' => round((float) $closingThisMonth->sum('expected_value'), 2),
+            'projected_percent' => $target > 0
+                ? (int) round(($actual + (float) $closingThisMonth->sum('expected_value')) / $target * 100)
+                : null,
+            'path' => $path,
+            'history' => $history->values()->all(),
+            'streak' => $streak,
+            'rank' => $position === false ? null : [
+                'position' => $position + 1,
+                'of' => $board->count(),
+                // Named only to say who to catch — the leaderboard shows the same.
+                'next_name' => $ahead['name'] ?? null,
+                'gap' => $ahead ? round($ahead['won'] - $actual, 2) : null,
+            ],
+            'incentive_at_target' => $commission > 0 && $target > 0 ? round($target * $commission / 100, 2) : null,
+        ];
     }
 
     public function store(Request $request): RedirectResponse

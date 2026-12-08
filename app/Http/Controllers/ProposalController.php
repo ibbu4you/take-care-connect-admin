@@ -74,7 +74,26 @@ class ProposalController extends Controller
                 'accepted' => (clone $this->visible($user))->where('status', ProposalStatus::Accepted->value)
                     ->whereBetween('responded_at', [now()->startOfMonth(), now()->endOfMonth()])->count(),
             ],
-            'can' => ['approve' => $user->can('proposals.approve')],
+            'can' => [
+                'approve' => $user->can('proposals.approve'),
+                'create' => $user->can('proposals.create'),
+            ],
+            // For "New proposal": a proposal belongs to a deal, so the button
+            // asks which one first. Open deals only — a closed deal takes no
+            // new quotes — and only those this person may write for.
+            'openDeals' => $user->can('proposals.create')
+                ? Scope::apply(Deal::query()->open(), $user, 'deals', ['owner_id'])
+                    ->with('client:id,name')
+                    ->orderBy('title')
+                    ->limit(500)
+                    ->get(['id', 'code', 'title', 'client_id'])
+                    ->map(fn (Deal $deal) => [
+                        'id' => $deal->id,
+                        'label' => trim("{$deal->title} · {$deal->client?->name}", ' ·'),
+                        'code' => $deal->code,
+                    ])
+                    ->all()
+                : [],
         ]);
     }
 
@@ -168,8 +187,30 @@ class ProposalController extends Controller
                 'approve' => $this->mayApprove($user, $proposal),
                 'send' => $writable && $proposal->status === ProposalStatus::Approved,
                 'respond' => $writable && $proposal->status === ProposalStatus::Sent,
+                'delete' => $user->can('proposals.delete'),
             ],
         ]);
+    }
+
+    /** Delete a proposal. An Admin job: only Admin holds `proposals.delete`. */
+    public function destroy(Request $request, Proposal $proposal): RedirectResponse
+    {
+        abort_unless($request->user()->can('proposals.delete'), 403);
+
+        $code = $proposal->code;
+        $deal = $proposal->deal;
+
+        $proposal->delete();
+
+        activity()
+            ->performedOn($deal ?? $proposal)
+            ->causedBy($request->user())
+            ->withProperties(['proposal' => $code])
+            ->log('proposal deleted');
+
+        return $deal
+            ? redirect()->route('deals.show', $deal)->with('success', "{$code} removed.")
+            : redirect()->route('proposals.index')->with('success', "{$code} removed.");
     }
 
     public function edit(Request $request, Proposal $proposal): Response

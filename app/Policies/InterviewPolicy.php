@@ -79,12 +79,14 @@ class InterviewPolicy
     }
 
     /**
-     * Only the anchor on the interview may mark it conducted.
+     * Only the person taking the interview may mark it conducted.
      *
      * It is a statement about what they personally did, so a colleague cannot
      * record it on their behalf. The exception is somebody who oversees every
-     * interview (Admin), for the case where the anchor has left — there is no
-     * Gate bypass, so that has to be said here.
+     * interview and can move it between people (Admin), for the case where the
+     * interviewer has left — there is no Gate bypass, so that has to be said
+     * here. Seeing every interview is not enough on its own: the content team
+     * see them all, and take interviews too, but only their own.
      */
     public function conduct(User $actor, Interview $interview): bool
     {
@@ -93,7 +95,7 @@ class InterviewPolicy
         }
 
         return $interview->anchor_id === $actor->getKey()
-            || Scope::seesEverything($actor, 'interviews');
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
     public function handover(User $actor, Interview $interview): bool
@@ -125,9 +127,12 @@ class InterviewPolicy
             && $this->view($actor, $interview);
     }
 
+    /** An Admin job, and only before anything has been made from it. */
     public function delete(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.delete');
+        return $actor->can('interviews.delete')
+            && $this->view($actor, $interview)
+            && $interview->deletionBlocker() === null;
     }
 
     /** Attaching the transcript, the recording and the photos. */

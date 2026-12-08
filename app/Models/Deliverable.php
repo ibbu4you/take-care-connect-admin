@@ -199,6 +199,14 @@ class Deliverable extends Model
     }
 
     /** @return HasMany<DeliverableFile, $this> */
+    /** Why this creative work cannot be deleted, or null when it can. */
+    public function deletionBlocker(): ?string
+    {
+        return $this->stage === DeliverableStage::Published
+            ? 'It has been posted, so the record of what went out is kept.'
+            : null;
+    }
+
     public function files(): HasMany
     {
         return $this->hasMany(DeliverableFile::class)->orderByDesc('version');

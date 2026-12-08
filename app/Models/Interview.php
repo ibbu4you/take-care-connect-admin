@@ -216,6 +216,25 @@ class Interview extends Model
      *
      * @return MorphMany<Deliverable, $this>
      */
+    /**
+     * Why this interview cannot be deleted, or null when it can.
+     *
+     * An article or creative work made from it is work somebody did; deleting
+     * the interview would leave it hanging off nothing. Delete those first.
+     */
+    public function deletionBlocker(): ?string
+    {
+        $articles = Article::where('interview_id', $this->id)->count();
+        $work = $this->deliverables()->count();
+
+        $parts = array_filter([
+            $articles ? $articles.' '.($articles === 1 ? 'article' : 'articles') : null,
+            $work ? $work.' '.($work === 1 ? 'piece of creative work' : 'pieces of creative work') : null,
+        ]);
+
+        return $parts === [] ? null : 'It has '.implode(' and ', $parts).' made from it. Delete those first, or cancel the interview instead.';
+    }
+
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'deliverable_of')->orderBy('slot_number');

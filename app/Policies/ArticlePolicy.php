@@ -10,12 +10,10 @@ use App\Support\Workflow\ArticleStage;
 /**
  * Who may read, write, review and publish an article.
  *
- * The rule that shapes most of this: **a writer may not approve their own
- * work.** Review exists to put a second pair of eyes on a piece before it goes
- * out under the organisation's name, and a review you can grant yourself is not
- * a review. That holds for an Admin too — there is no Gate bypass — and it
- * covers whoever submitted the draft or uploaded one, not only the writer
- * field, which can be changed.
+ * Writers may approve and publish their own work. The team decided a piece
+ * should not wait on a second person: a writer can take an article from draft
+ * to live on their own, and a colleague can still review it when asked. The
+ * review stage stays, so the history shows each step and who took it.
  */
 class ArticlePolicy
 {
@@ -67,15 +65,24 @@ class ArticlePolicy
     }
 
     /**
-     * Approving, or sending it back with notes.
-     *
-     * Not the writer. See the note at the top of this class.
+     * Approving, or sending it back with notes — the writer included. See the
+     * note at the top of this class.
      */
     public function review(User $actor, Article $article): bool
     {
         return $actor->can('articles.review')
             && $article->stage === ArticleStage::InternalReview
-            && ! $this->shapedBy($actor, $article)
+            && $this->view($actor, $article);
+    }
+
+    /**
+     * Taking an approved article back to drafting — a wrong figure spotted
+     * before it goes live. Whoever may edit it may reopen it.
+     */
+    public function reopen(User $actor, Article $article): bool
+    {
+        return $article->stage === ArticleStage::Approved
+            && $actor->can('articles.update')
             && $this->view($actor, $article);
     }
 
@@ -108,23 +115,7 @@ class ArticlePolicy
 
     public function delete(User $actor, Article $article): bool
     {
-        return $actor->can('articles.delete') && $article->stage !== ArticleStage::Published;
-    }
-
-    /**
-     * Whether this person had a hand in the draft under review.
-     *
-     * The writer field alone could be changed by reassigning the article, so
-     * it also counts who sent it for review and who uploaded a draft to it —
-     * neither of which can be rewritten afterwards.
-     */
-    private function shapedBy(User $actor, Article $article): bool
-    {
-        $id = $actor->getKey();
-
-        return $article->writer_id === $id
-            || $article->submitted_by === $id
-            || $article->assets()->where('kind', 'document')->where('uploaded_by', $id)->exists();
+        return $actor->can('articles.delete') && $this->view($actor, $article) && $article->deletionBlocker() === null;
     }
 
     public function uploadAssets(User $actor, Article $article): bool

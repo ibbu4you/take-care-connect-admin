@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pill, type Tone } from '@/Components/dashboard/parts';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Dialog } from '@/Components/ui/dialog';
 import { Field, Textarea } from '@/Components/ui/input';
@@ -48,7 +49,7 @@ interface ShowProps {
         client: { name: string; contact_person: string | null; phone: string | null } | null;
     };
     threshold: number;
-    can: { edit: boolean; submit: boolean; approve: boolean; send: boolean; respond: boolean };
+    can: { edit: boolean; submit: boolean; approve: boolean; send: boolean; respond: boolean; delete: boolean };
 }
 
 /** The path a proposal takes, drawn so everybody can see where this one is. */
@@ -138,6 +139,19 @@ export default function ProposalShow({ proposal, deal, threshold, can }: ShowPro
                                 Print / PDF
                             </a>
                         </Button>
+
+                        <DeleteButton
+                            url={`/proposals/${proposal.id}`}
+                            name={proposal.code}
+                            canDelete={can.delete}
+                            blocker={null}
+                            label="Delete proposal"
+                            description={
+                                proposal.status === 'accepted'
+                                    ? 'This proposal was accepted — it is the record of the price agreed. The deal stays. The deletion is recorded in the audit log.'
+                                    : 'The deal stays; only this proposal goes. If the link was already sent, it stops working. The deletion is recorded in the audit log.'
+                            }
+                        />
                     </>
                 }
             />

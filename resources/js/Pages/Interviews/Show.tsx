@@ -24,6 +24,7 @@ import { CommissionDialog, type KindOption } from '@/Components/work/CommissionD
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Checkbox } from '@/Components/ui/checkbox';
 import { ConfirmDialog, Dialog } from '@/Components/ui/dialog';
@@ -123,7 +124,9 @@ interface ShowProps {
         message: boolean;
         reschedule: boolean;
         publish: boolean;
+        delete: boolean;
     };
+    deleteBlocker: string | null;
 }
 
 type MessageKey = 'confirmation' | 'reminder' | 'story';
@@ -136,6 +139,7 @@ export default function InterviewShow({
     creatives,
     deliverables,
     can,
+    deleteBlocker,
 }: ShowProps) {
     const [attaching, setAttaching] = useState(false);
     const [handingOver, setHandingOver] = useState(false);
@@ -172,6 +176,15 @@ export default function InterviewShow({
                                 All interviews
                             </Link>
                         </Button>
+
+                        <DeleteButton
+                            url={`/interviews/${interview.id}`}
+                            name={interview.code}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete interview"
+                            description="The interview leaves the calendar and every list, along with its unfinished assignments. If it simply is not happening, cancel it instead — that keeps the record. The deletion is recorded in the audit log."
+                        />
 
                         {can.handover && (
                             <Button onClick={() => setHandingOver(true)} disabled={!ready} title={ready ? undefined : 'Complete the handover first.'}>
@@ -369,6 +382,7 @@ export default function InterviewShow({
                 onClose={() => setHandingOver(false)}
                 interviewId={interview.id}
                 writers={writers}
+                contentOwnerId={interview.content_owner?.id ?? null}
             />
 
             <CancelDialog open={cancelling} onClose={() => setCancelling(false)} interviewId={interview.id} />
@@ -998,14 +1012,17 @@ function HandoverDialog({
     onClose,
     interviewId,
     writers,
+    contentOwnerId,
 }: {
     open: boolean;
     onClose: () => void;
     interviewId: number;
     writers: Array<{ id: number; name: string }>;
+    contentOwnerId: number | null;
 }) {
+    // The writer chosen at booking, if there was one.
     const { data, setData, post, processing, errors } = useForm({
-        content_owner_id: '',
+        content_owner_id: contentOwnerId != null ? String(contentOwnerId) : '',
         note: '',
     });
 

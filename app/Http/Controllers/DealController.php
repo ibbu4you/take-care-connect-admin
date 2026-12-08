@@ -262,8 +262,26 @@ class DealController extends Controller
                 'move' => $request->user()->can('move', $deal),
                 'close' => $request->user()->can('close', $deal),
                 'propose' => $request->user()->can('proposals.create') && $request->user()->can('view', $deal),
+                'delete' => $request->user()->can('delete', $deal),
             ],
         ]);
+    }
+
+    /**
+     * Delete a deal, with its proposals and the follow-ups still planned for
+     * it. Activities and the stage history stay with the (soft-deleted) deal.
+     */
+    public function destroy(Request $request, Deal $deal): RedirectResponse
+    {
+        $this->authorize('delete', $deal);
+
+        DB::transaction(function () use ($deal) {
+            $deal->proposals()->delete();
+            FollowUp::where('deal_id', $deal->id)->where('state', 'pending')->delete();
+            $deal->delete();
+        });
+
+        return redirect()->route('deals.index')->with('success', "{$deal->code} removed.");
     }
 
     public function update(Request $request, Deal $deal): RedirectResponse

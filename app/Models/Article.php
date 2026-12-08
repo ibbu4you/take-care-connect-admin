@@ -172,6 +172,14 @@ class Article extends Model
      *
      * @return MorphMany<Deliverable, $this>
      */
+    /** Why this article cannot be deleted, or null when it can. */
+    public function deletionBlocker(): ?string
+    {
+        return $this->stage === ArticleStage::Published
+            ? 'It is published and live on the website, so the record is kept.'
+            : null;
+    }
+
     public function deliverables(): MorphMany
     {
         return $this->morphMany(Deliverable::class, 'deliverable_of')->orderBy('slot_number');

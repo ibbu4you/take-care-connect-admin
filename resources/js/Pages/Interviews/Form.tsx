@@ -18,24 +18,34 @@ interface KindOption {
 interface FormProps {
     interview: null;
     kinds: KindOption[];
-    anchors: Array<{ id: number; name: string }>;
+    anchors: Array<{ id: number; name: string; team?: 'anchor' | 'content' }>;
+    writers: Array<{ id: number; name: string }>;
     clients: Array<{ id: number; name: string }>;
     projects: Array<{ id: number; code: string; title: string; client_id: number | null }>;
-    preselected: { client_id: string | number | null; project_id: number | null };
+    preselected: {
+        client_id: string | number | null;
+        project_id: number | null;
+        subject_name?: string | null;
+        subject_company?: string | null;
+        subject_phone?: string | null;
+        subject_email?: string | null;
+        from_lead?: string | null;
+    };
 }
 
-export default function InterviewForm({ kinds, anchors, clients, projects, preselected }: FormProps) {
+export default function InterviewForm({ kinds, anchors, writers, clients, projects, preselected }: FormProps) {
     const { data, setData, post, processing, errors } = useForm({
         kind: 'business_article',
         title: '',
-        subject_name: '',
+        subject_name: preselected.subject_name ?? '',
         subject_designation: '',
-        subject_company: '',
-        subject_phone: '',
-        subject_email: '',
+        subject_company: preselected.subject_company ?? '',
+        subject_phone: preselected.subject_phone ?? '',
+        subject_email: preselected.subject_email ?? '',
         client_id: preselected.client_id != null ? String(preselected.client_id) : '',
         project_id: preselected.project_id != null ? String(preselected.project_id) : '',
         anchor_id: '',
+        content_owner_id: '',
         scheduled_at: '',
         duration_minutes: '45',
         mode: 'google_meet',
@@ -79,13 +89,22 @@ export default function InterviewForm({ kinds, anchors, clients, projects, prese
         post('/interviews');
     }
 
+    // The social kinds never reach the content team, so a writer chosen for
+    // one is dropped rather than sent.
+    useEffect(() => {
+        if (selectedKind && !selectedKind.requires_article && data.content_owner_id !== '') {
+            setData('content_owner_id', '');
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedKind?.requires_article]);
+
     return (
         <div className="space-y-6">
             <Head title="Book an interview" />
 
             <PageHeader
                 title="Book an interview"
-                subtitle="Who is being interviewed, when, and which anchor is running it."
+                subtitle="Who is being interviewed, when, and who is taking it."
                 actions={
                     <Button asChild variant="outline">
                         <Link href="/interviews">
@@ -345,21 +364,62 @@ export default function InterviewForm({ kinds, anchors, clients, projects, prese
                             <CardTitle>Assignment</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <Field label="Anchor" htmlFor="anchor_id" error={errors.anchor_id} required>
+                            <Field
+                                label="Who takes the interview"
+                                htmlFor="anchor_id"
+                                error={errors.anchor_id}
+                                hint="An anchor, or someone from the content team."
+                                required
+                            >
                                 <Select
                                     id="anchor_id"
                                     value={data.anchor_id}
                                     onChange={(event) => setData('anchor_id', event.target.value)}
                                     invalid={Boolean(errors.anchor_id)}
                                 >
-                                    <option value="">Choose an anchor…</option>
-                                    {anchors.map((anchor) => (
-                                        <option key={anchor.id} value={anchor.id}>
-                                            {anchor.name}
-                                        </option>
-                                    ))}
+                                    <option value="">Choose who takes it…</option>
+                                    {(['anchor', 'content'] as const).map((team) => {
+                                        const people = anchors.filter((person) => (person.team ?? 'anchor') === team);
+
+                                        return people.length === 0 ? null : (
+                                            <optgroup key={team} label={team === 'anchor' ? 'Anchors' : 'Content team'}>
+                                                {people.map((person) => (
+                                                    <option key={person.id} value={person.id}>
+                                                        {person.name}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        );
+                                    })}
                                 </Select>
                             </Field>
+
+                            {selectedKind?.requires_article && (
+                                <Field
+                                    label="Content writer"
+                                    htmlFor="content_owner_id"
+                                    error={errors.content_owner_id}
+                                    hint="Optional. They are told now, and the article comes to them after handover."
+                                >
+                                    <Select
+                                        id="content_owner_id"
+                                        value={data.content_owner_id}
+                                        onChange={(event) => setData('content_owner_id', event.target.value)}
+                                        invalid={Boolean(errors.content_owner_id)}
+                                    >
+                                        <option value="">Decide at handover</option>
+                                        {writers.map((writer) => (
+                                            <option key={writer.id} value={writer.id}>
+                                                {writer.name}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
+                            )}
+
+                            <p className="text-xs text-muted-foreground">
+                                Everyone you choose gets a notification straight away.
+                            </p>
 
                             <Field
                                 label="Deadline"
@@ -409,8 +469,8 @@ export default function InterviewForm({ kinds, anchors, clients, projects, prese
                                 <p className="font-medium">What happens next</p>
                                 <p className="text-muted-foreground">
                                     {selectedKind.requires_article
-                                        ? 'The anchor conducts it, transcribes the recording in Turboscript, and hands over the exported PDF with the recording link. The content team writes the article from those two things — it cannot be handed over without them.'
-                                        : 'The anchor conducts it and the creative team produce the reels and posters. Nothing goes to the content team, and no website article is created.'}
+                                        ? 'Whoever takes it conducts it, transcribes the recording in Turboscript, and hands over the exported PDF with the recording link. The content team writes the article from those two things — it cannot be handed over without them.'
+                                        : 'Whoever takes it conducts it, and the creative team produce the reels and posters. Nothing goes to the content team, and no website article is created.'}
                                 </p>
                             </CardContent>
                         </Card>

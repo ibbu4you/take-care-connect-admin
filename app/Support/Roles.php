@@ -163,7 +163,12 @@ final class Roles
                 'view', 'view.all', 'create', 'update', 'assign',
                 'review', 'approve', 'publish',
             ]),
-            ...Permissions::only('interviews', ['view', 'view.all', 'update']),
+            // They take interviews as well as write them up: conduct and hand
+            // over the ones they are the interviewer on.
+            ...Permissions::only('interviews', ['view', 'view.all', 'create', 'schedule', 'update', 'conduct', 'handover']),
+            // Their own leads, the same as a salesperson: add, work, convert, and
+            // go straight on to booking the interview.
+            ...Permissions::only('leads', ['view', 'create', 'update', 'delete', 'import', 'convert']),
             // No `assets.view.all`: file access is derived from the record the
             // file hangs off. Content already sees every interview, so they
             // already reach every handover document — granting the blanket
@@ -223,7 +228,7 @@ final class Roles
     {
         return [
             ...Permissions::only('leads', [
-                'view', 'create', 'update', 'convert', 'import', 'export',
+                'view', 'create', 'update', 'delete', 'convert', 'import', 'export',
             ]),
             ...Permissions::only('clients', [
                 'view', 'create', 'update', 'export',
@@ -263,7 +268,7 @@ final class Roles
     private static function telecaller(): array
     {
         return [
-            ...Permissions::only('leads', ['view', 'create', 'update', 'import']),
+            ...Permissions::only('leads', ['view', 'create', 'update', 'delete', 'import']),
             ...Permissions::only('interviews', ['view', 'create', 'schedule']),
             ...Permissions::only('comments', ['create']),
             // Their own figures, like every other role.
@@ -285,11 +290,15 @@ final class Roles
     private static function salesExecutive(): array
     {
         return [
-            ...Permissions::only('leads', ['view', 'create', 'update', 'import', 'convert']),
+            ...Permissions::only('leads', ['view', 'create', 'update', 'delete', 'import', 'convert']),
             ...Permissions::only('clients', ['view', 'create', 'update']),
             ...Permissions::only('deals', ['view', 'create', 'update', 'move', 'close']),
             ...Permissions::only('proposals', ['view', 'create']),
             ...Permissions::only('targets', ['view']),
+            // Booking the interview they just sold, and choosing who runs it and
+            // who writes it up. They see the ones they booked through
+            // `scheduled_by`, like a Telecaller does.
+            ...Permissions::only('interviews', ['view', 'create', 'schedule', 'cancel']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view']),
         ];
@@ -309,11 +318,12 @@ final class Roles
     private static function salesManager(): array
     {
         return [
-            ...Permissions::only('leads', ['view', 'view.all', 'create', 'update', 'import', 'convert', 'assign', 'export']),
+            ...Permissions::only('leads', ['view', 'view.all', 'create', 'update', 'delete', 'import', 'convert', 'assign', 'export']),
             ...Permissions::only('clients', ['view', 'view.all', 'create', 'update', 'assign', 'export']),
             ...Permissions::only('deals', ['view', 'view.all', 'create', 'update', 'move', 'close']),
             ...Permissions::only('proposals', ['view', 'view.all', 'create', 'approve']),
             ...Permissions::only('targets', ['view', 'view.all', 'manage']),
+            ...Permissions::only('interviews', ['view', 'create', 'schedule', 'cancel']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view', 'view.all']),
         ];

@@ -1,11 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { CircleCheck, Download, PhoneCall, Plus, Search, Upload, UserSearch } from 'lucide-react';
-import { useState } from 'react';
+import { CircleCheck, Download, PhoneCall, Plus, Search, Trash2, Upload, UserSearch, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { StatCard, StatGrid } from '@/Components/data/StatCard';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card } from '@/Components/ui/card';
+import { Checkbox } from '@/Components/ui/checkbox';
+import { ConfirmDialog } from '@/Components/ui/dialog';
 import { Input, Select } from '@/Components/ui/input';
 import { Avatar, EmptyState } from '@/Components/ui/misc';
 import { Pagination } from '@/Components/ui/pagination';
@@ -33,7 +35,7 @@ export interface LeadRow {
     is_overdue: boolean;
     calls_count: number | null;
     created_at: string | null;
-    can: { edit: boolean };
+    can: { edit: boolean; delete: boolean };
 }
 
 interface IndexProps {
@@ -43,11 +45,58 @@ interface IndexProps {
     sources: Array<{ value: string; label: string }>;
     owners: Array<{ id: number; name: string }>;
     counts: { open: number; due: number; qualified: number; converted_this_month: number };
-    can: { create: boolean; export: boolean; import: boolean };
+    can: { create: boolean; export: boolean; import: boolean; delete: boolean };
 }
 
 export default function LeadsIndex({ leads, filters, statuses, sources, owners, counts, can }: IndexProps) {
     const [search, setSearch] = useState(filters.search);
+
+    /*
+     | Ticked rows, for deleting several at once.
+     |
+     | Only rows this person may delete can be ticked — somebody else's lead
+     | or a converted one shows no checkbox. Cleared when the page of results
+     | changes, so a tick never silently carries over to rows out of sight.
+     */
+    const [selected, setSelected] = useState<Set<number>>(new Set());
+    const [pendingDelete, setPendingDelete] = useState<number[] | null>(null);
+    const deletable = useMemo(() => leads.data.filter((lead) => lead.can.delete).map((lead) => lead.id), [leads.data]);
+    const allTicked = deletable.length > 0 && deletable.every((id) => selected.has(id));
+    const someTicked = deletable.some((id) => selected.has(id));
+
+    useEffect(() => {
+        setSelected((current) => new Set([...current].filter((id) => deletable.includes(id))));
+    }, [deletable]);
+
+    function toggle(id: number) {
+        setSelected((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }
+
+    function toggleAll() {
+        setSelected(allTicked ? new Set() : new Set(deletable));
+    }
+
+    function confirmDelete() {
+        if (!pendingDelete) return;
+
+        router.post(
+            '/leads/bulk-delete',
+            { ids: pendingDelete },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelected(new Set()),
+                onFinish: () => setPendingDelete(null),
+            },
+        );
+    }
+
+    const pendingName =
+        pendingDelete?.length === 1 ? leads.data.find((lead) => lead.id === pendingDelete[0])?.name : undefined;
 
     function applyFilters(next: Partial<IndexProps['filters']>) {
         router.get(
@@ -178,6 +227,24 @@ export default function LeadsIndex({ leads, filters, statuses, sources, owners, 
                     )}
                 </div>
 
+                {selected.size > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-primary/5 px-4 py-2.5">
+                        <span className="text-sm font-medium">
+                            {selected.size} {selected.size === 1 ? 'lead' : 'leads'} selected
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                                <X />
+                                Clear
+                            </Button>
+                            <Button variant="destructive" size="sm" onClick={() => setPendingDelete([...selected])}>
+                                <Trash2 />
+                                Delete {selected.size}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
                 {leads.data.length === 0 ? (
                     <EmptyState
                         icon={UserSearch}
@@ -200,17 +267,44 @@ export default function LeadsIndex({ leads, filters, statuses, sources, owners, 
                             <Table>
                                 <THead>
                                     <TR className="hover:bg-transparent">
+                                        {can.delete && (
+                                            <TH className="w-10">
+                                                <Checkbox
+                                                    checked={allTicked}
+                                                    indeterminate={someTicked && !allTicked}
+                                                    disabled={deletable.length === 0}
+                                                    onChange={toggleAll}
+                                                    aria-label="Select every lead on this page"
+                                                />
+                                            </TH>
+                                        )}
                                         <TH>Lead</TH>
                                         <TH>Contact</TH>
                                         <TH>Source</TH>
                                         <TH>Owner</TH>
                                         <TH>Next call</TH>
                                         <TH>Status</TH>
+                                        {can.delete && <TH className="w-12"><span className="sr-only">Actions</span></TH>}
                                     </TR>
                                 </THead>
                                 <TBody>
                                     {leads.data.map((lead) => (
-                                        <TR key={lead.id} href={`/leads/${lead.id}`}>
+                                        <TR
+                                            key={lead.id}
+                                            href={`/leads/${lead.id}`}
+                                            className={cn(selected.has(lead.id) && 'bg-primary/5')}
+                                        >
+                                            {can.delete && (
+                                                <TD>
+                                                    {lead.can.delete && (
+                                                        <Checkbox
+                                                            checked={selected.has(lead.id)}
+                                                            onChange={() => toggle(lead.id)}
+                                                            aria-label={`Select ${lead.name}`}
+                                                        />
+                                                    )}
+                                                </TD>
+                                            )}
                                             <TD>
                                                 <Link href={`/leads/${lead.id}`} className="block hover:text-primary">
                                                     <CellStack
@@ -254,6 +348,23 @@ export default function LeadsIndex({ leads, filters, statuses, sources, owners, 
                                             <TD>
                                                 <StageBadge family="lead" stage={lead.status} />
                                             </TD>
+
+                                            {can.delete && (
+                                                <TD className="text-right">
+                                                    {lead.can.delete && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className="size-8 text-muted-foreground hover:text-destructive"
+                                                            onClick={() => setPendingDelete([lead.id])}
+                                                            aria-label={`Delete ${lead.name}`}
+                                                            title="Delete lead"
+                                                        >
+                                                            <Trash2 />
+                                                        </Button>
+                                                    )}
+                                                </TD>
+                                            )}
                                         </TR>
                                     ))}
                                 </TBody>
@@ -262,8 +373,17 @@ export default function LeadsIndex({ leads, filters, statuses, sources, owners, 
 
                         <ul className="divide-y divide-border md:hidden">
                             {leads.data.map((lead) => (
-                                <li key={lead.id}>
-                                    <Link href={`/leads/${lead.id}`} className="block p-4">
+                                <li key={lead.id} className={cn('flex items-start', selected.has(lead.id) && 'bg-primary/5')}>
+                                    {lead.can.delete && (
+                                        <span className="py-4 pl-4">
+                                            <Checkbox
+                                                checked={selected.has(lead.id)}
+                                                onChange={() => toggle(lead.id)}
+                                                aria-label={`Select ${lead.name}`}
+                                            />
+                                        </span>
+                                    )}
+                                    <Link href={`/leads/${lead.id}`} className="block min-w-0 flex-1 p-4">
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
                                                 <p className="truncate font-medium">{lead.name}</p>
@@ -285,6 +405,19 @@ export default function LeadsIndex({ leads, filters, statuses, sources, owners, 
                     </>
                 )}
             </Card>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                onClose={() => setPendingDelete(null)}
+                onConfirm={confirmDelete}
+                title={
+                    pendingName
+                        ? `Delete ${pendingName}?`
+                        : `Delete ${pendingDelete?.length ?? 0} leads?`
+                }
+                description="They leave the list, along with any follow-ups still planned for them, and the deletion is recorded in the audit log. If a lead simply said no, mark it “Not a fit” instead — that keeps them on the list."
+                confirmLabel={pendingName ? 'Delete lead' : `Delete ${pendingDelete?.length ?? 0} leads`}
+            />
         </div>
     );
 }

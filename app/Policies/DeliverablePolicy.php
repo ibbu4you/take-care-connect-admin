@@ -173,7 +173,7 @@ class DeliverablePolicy
 
     public function delete(User $actor, Deliverable $deliverable): bool
     {
-        return $actor->can('deliverables.delete') && $deliverable->stage !== DeliverableStage::Published;
+        return $actor->can('deliverables.delete') && $this->view($actor, $deliverable) && $deliverable->deletionBlocker() === null;
     }
 
     /**

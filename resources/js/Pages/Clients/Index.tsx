@@ -1,16 +1,19 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Building2, Download, Pencil, Plus, Search, UserCheck, Users } from 'lucide-react';
-import { useState } from 'react';
+import { Building2, Download, Pencil, Plus, Search, Trash2, UserCheck, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { StatCard, StatGrid } from '@/Components/data/StatCard';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import { Card } from '@/Components/ui/card';
+import { Checkbox } from '@/Components/ui/checkbox';
+import { ConfirmDialog, Dialog } from '@/Components/ui/dialog';
 import { Input, Select } from '@/Components/ui/input';
 import { Avatar, EmptyState } from '@/Components/ui/misc';
 import { Pagination } from '@/Components/ui/pagination';
 import { CellStack, Table, TableWrap, TBody, TD, TH, THead, TR } from '@/Components/ui/table';
 import { adminLayout } from '@/Layouts/AdminLayout';
+import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types';
 
 export interface ClientRow {
@@ -25,8 +28,11 @@ export interface ClientRow {
     owner: { id: number; name: string } | null;
     interviews_count: number | null;
     projects_count: number | null;
+    deals_count: number | null;
     created_at: string | null;
-    can: { edit: boolean };
+    can: { edit: boolean; delete: boolean };
+    /** Why an Admin cannot delete this one — it has work behind it. */
+    delete_blocker: string | null;
 }
 
 interface IndexProps {
@@ -34,7 +40,7 @@ interface IndexProps {
     filters: { search: string; status: string; owner: string };
     owners: Array<{ id: number; name: string }>;
     counts: { total: number; active: number; dormant: number };
-    can: { create: boolean; export: boolean };
+    can: { create: boolean; export: boolean; delete: boolean };
 }
 
 const STATUS_TONE: Record<string, 'success' | 'warning' | 'default'> = {
@@ -45,6 +51,54 @@ const STATUS_TONE: Record<string, 'success' | 'warning' | 'default'> = {
 
 export default function ClientsIndex({ clients, filters, owners, counts, can }: IndexProps) {
     const [search, setSearch] = useState(filters.search);
+
+    /*
+     | Ticked rows, for deleting several at once (Admin only).
+     |
+     | A client with interviews, projects or deals cannot be ticked — its
+     | delete button is greyed out and says why. Cleared when the page of
+     | results changes, so a tick never carries over to rows out of sight.
+     */
+    const [selected, setSelected] = useState<Set<number>>(new Set());
+    const [pendingDelete, setPendingDelete] = useState<number[] | null>(null);
+    // A client that cannot be deleted, shown with the reason when its button is clicked.
+    const [blocked, setBlocked] = useState<ClientRow | null>(null);
+    const deletable = useMemo(
+        () => clients.data.filter((client) => client.can.delete).map((client) => client.id),
+        [clients.data],
+    );
+    const allTicked = deletable.length > 0 && deletable.every((id) => selected.has(id));
+    const someTicked = deletable.some((id) => selected.has(id));
+
+    useEffect(() => {
+        setSelected((current) => new Set([...current].filter((id) => deletable.includes(id))));
+    }, [deletable]);
+
+    function toggle(id: number) {
+        setSelected((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }
+
+    function confirmDelete() {
+        if (!pendingDelete) return;
+
+        router.post(
+            '/clients/bulk-delete',
+            { ids: pendingDelete },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelected(new Set()),
+                onFinish: () => setPendingDelete(null),
+            },
+        );
+    }
+
+    const pendingName =
+        pendingDelete?.length === 1 ? clients.data.find((client) => client.id === pendingDelete[0])?.name : undefined;
 
     function applyFilters(next: Partial<IndexProps['filters']>) {
         router.get(
@@ -137,6 +191,24 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                     )}
                 </div>
 
+                {selected.size > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-primary/5 px-4 py-2.5">
+                        <span className="text-sm font-medium">
+                            {selected.size} {selected.size === 1 ? 'client' : 'clients'} selected
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                                <X />
+                                Clear
+                            </Button>
+                            <Button variant="destructive" size="sm" onClick={() => setPendingDelete([...selected])}>
+                                <Trash2 />
+                                Delete {selected.size}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
                 {clients.data.length === 0 ? (
                     <EmptyState
                         icon={Building2}
@@ -149,6 +221,17 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                             <Table>
                                 <THead>
                                     <TR className="hover:bg-transparent">
+                                        {can.delete && (
+                                            <TH className="w-10">
+                                                <Checkbox
+                                                    checked={allTicked}
+                                                    indeterminate={someTicked && !allTicked}
+                                                    disabled={deletable.length === 0}
+                                                    onChange={() => setSelected(allTicked ? new Set() : new Set(deletable))}
+                                                    aria-label="Select every client on this page that can be deleted"
+                                                />
+                                            </TH>
+                                        )}
                                         <TH>Client</TH>
                                         <TH>Contact</TH>
                                         <TH>Owner</TH>
@@ -159,7 +242,22 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                                 </THead>
                                 <TBody>
                                     {clients.data.map((client) => (
-                                        <TR key={client.id} href={`/clients/${client.id}`}>
+                                        <TR
+                                            key={client.id}
+                                            href={`/clients/${client.id}`}
+                                            className={cn(selected.has(client.id) && 'bg-primary/5')}
+                                        >
+                                            {can.delete && (
+                                                <TD>
+                                                    {client.can.delete && (
+                                                        <Checkbox
+                                                            checked={selected.has(client.id)}
+                                                            onChange={() => toggle(client.id)}
+                                                            aria-label={`Select ${client.name}`}
+                                                        />
+                                                    )}
+                                                </TD>
+                                            )}
                                             <TD>
                                                 <Link href={`/clients/${client.id}`} className="block hover:text-primary">
                                                     <CellStack
@@ -193,7 +291,7 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                                             <TD>
                                                 <span className="whitespace-nowrap text-xs text-muted-foreground tabular">
                                                     {client.interviews_count ?? 0} interviews ·{' '}
-                                                    {client.projects_count ?? 0} projects
+                                                    {client.projects_count ?? 0} projects · {client.deals_count ?? 0} deals
                                                 </span>
                                             </TD>
 
@@ -204,18 +302,41 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                                             </TD>
 
                                             <TD>
-                                                {client.can.edit && (
-                                                    <Button
-                                                        asChild
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        aria-label={`Edit ${client.name}`}
-                                                    >
-                                                        <Link href={`/clients/${client.id}/edit`}>
-                                                            <Pencil />
-                                                        </Link>
-                                                    </Button>
-                                                )}
+                                                <div className="flex items-center justify-end gap-1">
+                                                    {client.can.edit && (
+                                                        <Button
+                                                            asChild
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={`Edit ${client.name}`}
+                                                        >
+                                                            <Link href={`/clients/${client.id}/edit`}>
+                                                                <Pencil />
+                                                            </Link>
+                                                        </Button>
+                                                    )}
+                                                    {can.delete && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            className={cn(
+                                                                'hover:text-destructive',
+                                                                client.can.delete ? 'text-muted-foreground' : 'text-muted-foreground/40',
+                                                            )}
+                                                            title={client.delete_blocker ?? `Delete ${client.name}`}
+                                                            onClick={() =>
+                                                                client.can.delete ? setPendingDelete([client.id]) : setBlocked(client)
+                                                            }
+                                                            aria-label={
+                                                                client.can.delete
+                                                                    ? `Delete ${client.name}`
+                                                                    : `${client.name} cannot be deleted: ${client.delete_blocker ?? ''}`
+                                                            }
+                                                        >
+                                                            <Trash2 />
+                                                        </Button>
+                                                    )}
+                                                </div>
                                             </TD>
                                         </TR>
                                     ))}
@@ -225,8 +346,17 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
 
                         <ul className="divide-y divide-border md:hidden">
                             {clients.data.map((client) => (
-                                <li key={client.id}>
-                                    <Link href={`/clients/${client.id}`} className="block space-y-1 p-4">
+                                <li key={client.id} className={cn('flex items-start', selected.has(client.id) && 'bg-primary/5')}>
+                                    {client.can.delete && (
+                                        <span className="py-4 pl-4">
+                                            <Checkbox
+                                                checked={selected.has(client.id)}
+                                                onChange={() => toggle(client.id)}
+                                                aria-label={`Select ${client.name}`}
+                                            />
+                                        </span>
+                                    )}
+                                    <Link href={`/clients/${client.id}`} className="block min-w-0 flex-1 space-y-1 p-4">
                                         <div className="flex items-start justify-between gap-2">
                                             <span className="min-w-0 font-medium">{client.name}</span>
                                             <Badge tone={STATUS_TONE[client.status] ?? 'default'}>
@@ -245,6 +375,24 @@ export default function ClientsIndex({ clients, filters, owners, counts, can }: 
                     </>
                 )}
             </Card>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                onClose={() => setPendingDelete(null)}
+                onConfirm={confirmDelete}
+                title={pendingName ? `Delete ${pendingName}?` : `Delete ${pendingDelete?.length ?? 0} clients?`}
+                description="They leave the client list, along with any follow-ups still planned for them, and the deletion is recorded in the audit log. Only clients with no interviews, projects or deals can be deleted."
+                confirmLabel={pendingName ? 'Delete client' : `Delete ${pendingDelete?.length ?? 0} clients`}
+            />
+
+            <Dialog
+                open={blocked !== null}
+                onClose={() => setBlocked(null)}
+                title={`${blocked?.name ?? 'This client'} can't be deleted`}
+                footer={<Button onClick={() => setBlocked(null)}>OK</Button>}
+            >
+                <p className="text-sm text-muted-foreground">{blocked?.delete_blocker}</p>
+            </Dialog>
         </div>
     );
 }

@@ -23,9 +23,13 @@ final class ActiveMember implements ValidationRule
         private readonly string $message = 'Choose an active member of the right team.',
     ) {}
 
+    /**
+     * Whoever takes the interview: an anchor, or somebody from the content
+     * team — they run interviews too.
+     */
     public static function anchor(): self
     {
-        return new self([Roles::ANCHOR], 'Choose an active anchor.');
+        return new self([Roles::ANCHOR, Roles::CONTENT], 'Choose an active anchor or member of the content team.');
     }
 
     public static function content(): self

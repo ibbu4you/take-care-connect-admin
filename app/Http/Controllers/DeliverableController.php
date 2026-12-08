@@ -181,7 +181,9 @@ class DeliverableController extends Controller
                 'publish' => $request->user()->can('publish', $deliverable),
                 'assign' => $request->user()->can('assign', $deliverable),
                 'recordLink' => $request->user()->can('recordLink', $deliverable),
+                'delete' => $request->user()->can('delete', $deliverable),
             ],
+            'deleteBlocker' => $request->user()->can('deliverables.delete') ? $deliverable->deletionBlocker() : null,
         ]);
     }
 
@@ -623,5 +625,16 @@ class DeliverableController extends Controller
             'social_url' => $deliverable->socialPosts->first()?->url,
             'published_at' => $deliverable->published_at?->toIso8601String(),
         ];
+    }
+
+    /** Delete creative work that has not been posted. */
+    public function destroy(Request $request, Deliverable $deliverable): RedirectResponse
+    {
+        $this->authorize('delete', $deliverable);
+
+        $code = $deliverable->code;
+        $deliverable->delete();
+
+        return redirect()->route('deliverables.board')->with('success', "{$code} removed.");
     }
 }

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Head, Link, router } from '@inertiajs/react';
-import { AlarmClock, Bell, CheckCheck, Clapperboard, FileText, Mic, Trash2, Undo2, UserPlus } from 'lucide-react';
+import { AlarmClock, Bell, CheckCheck, Clapperboard, FileText, Mic, Trash2, Undo2, UserPlus, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Button } from '@/Components/ui/button';
 import { Card } from '@/Components/ui/card';
@@ -8,6 +9,7 @@ import { EmptyState } from '@/Components/ui/misc';
 import { Pagination } from '@/Components/ui/pagination';
 import { adminLayout } from '@/Layouts/AdminLayout';
 import { dateTime, relative } from '@/lib/format';
+import { playChime, setSoundEnabled, soundEnabled } from '@/lib/notificationSound';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types';
 
@@ -63,6 +65,7 @@ export default function NotificationsIndex({ notifications, unread }: IndexProps
                 subtitle="What has happened to work you are on. You are never notified about your own actions."
                 actions={
                     <>
+                        <SoundToggle />
                         {unread > 0 && (
                             <Button variant="outline" onClick={() => router.post('/notifications/read-all')}>
                                 <CheckCheck />
@@ -191,3 +194,25 @@ export default function NotificationsIndex({ notifications, unread }: IndexProps
 }
 
 NotificationsIndex.layout = adminLayout;
+
+/**
+ * Sound on or off for new notifications, in this browser. Turning it on plays
+ * the chime once so you know what to listen for.
+ */
+function SoundToggle() {
+    const [on, setOn] = useState(soundEnabled);
+
+    function toggle() {
+        const next = !on;
+        setSoundEnabled(next);
+        setOn(next);
+        if (next) playChime(true);
+    }
+
+    return (
+        <Button variant="outline" onClick={toggle} aria-pressed={on} title="Chime when a new notification arrives">
+            {on ? <Volume2 /> : <VolumeX />}
+            {on ? 'Sound on' : 'Sound off'}
+        </Button>
+    );
+}

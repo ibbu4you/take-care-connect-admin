@@ -160,16 +160,24 @@ class ArticleWorkflowTest extends TestCase
         $this->assertSame(ArticleStage::InternalReview, $article->fresh()->stage);
     }
 
-    /** A review you can grant yourself is not a review. */
-    public function test_a_writer_cannot_approve_their_own_article(): void
+    /** The team chose: a writer may take their own piece all the way to live. */
+    public function test_a_writer_can_approve_and_publish_their_own_article(): void
     {
         $article = $this->inReview();
+        $writer = User::find($article->writer_id);
 
-        $this->actingAs(User::find($article->writer_id))
+        $this->actingAs($writer)
             ->post("/articles/{$article->id}/approve")
-            ->assertForbidden();
+            ->assertRedirect();
 
-        $this->assertSame(ArticleStage::InternalReview, $article->fresh()->stage);
+        $this->assertSame(ArticleStage::Approved, $article->fresh()->stage);
+        $this->assertSame($writer->id, $article->fresh()->reviewer_id);
+
+        $this->actingAs($writer)
+            ->post("/articles/{$article->id}/publish", ['published_url' => 'https://takecareconnect.com/blog/own-piece'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(ArticleStage::Published, $article->fresh()->stage);
     }
 
     public function test_another_content_member_can_approve_it(): void

@@ -72,13 +72,27 @@ class LeadPolicy
      * "Not a fit" is the answer to that, and it keeps the record — which is the
      * point of writing prospects down in the first place. A converted lead is
      * never deletable: it is the provenance of a live client.
+     *
+     * Somebody who sees every lead (an Admin) may delete any of them; everybody
+     * else only the leads they own — or added and nobody has taken on yet. The
+     * permission alone used to be enough, so one salesperson could delete
+     * another's list.
      */
     public function delete(User $actor, Lead $lead): bool
     {
-        if ($lead->status->isFinal()) {
+        if ($lead->status->isFinal() || $lead->converted_client_id !== null) {
             return false;
         }
 
-        return $actor->can('leads.delete');
+        if (! $actor->can('leads.delete') || ! $this->viewAny($actor)) {
+            return false;
+        }
+
+        if (Scope::seesEverything($actor, 'leads')) {
+            return true;
+        }
+
+        return $lead->owner_id === $actor->getKey()
+            || ($lead->owner_id === null && $lead->created_by === $actor->getKey());
     }
 }

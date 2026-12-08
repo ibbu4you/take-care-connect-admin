@@ -242,9 +242,10 @@ class LeadTest extends TestCase
      * cold-called, and a Leads section in a writer's sidebar is the same
      * mistake as a Sales section in a video editor's.
      */
+    /** The content team work their own leads too; anchors and creatives do not. */
     public function test_nobody_outside_sales_can_reach_leads(): void
     {
-        foreach ([Roles::ANCHOR, Roles::CONTENT, Roles::CREATIVE] as $role) {
+        foreach ([Roles::ANCHOR, Roles::CREATIVE] as $role) {
             $this->actingAs($this->userWithRole($role))
                 ->get('/leads')
                 ->assertForbidden();
@@ -302,6 +303,97 @@ class LeadTest extends TestCase
 
         $this->actingAs($admin)->delete("/leads/{$lead->id}")->assertRedirect();
         $this->assertSoftDeleted($lead);
+    }
+
+    public function test_a_salesperson_deletes_their_own_lead(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $lead = $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]);
+
+        $this->actingAs($exec)->delete("/leads/{$lead->id}")->assertRedirect();
+        $this->assertSoftDeleted($lead);
+    }
+
+    /** The permission alone used to be enough to delete anybody's lead. */
+    public function test_a_salesperson_cannot_delete_somebody_elses_lead(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $lead = $this->lead(['owner_id' => $this->userWithRole(Roles::SALES_EXECUTIVE)->id]);
+
+        $this->actingAs($exec)->delete("/leads/{$lead->id}")->assertForbidden();
+        $this->assertNotSoftDeleted($lead->fresh());
+    }
+
+    public function test_bulk_delete_removes_only_what_the_person_may_delete(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $mine = [
+            $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]),
+            $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]),
+        ];
+        $theirs = $this->lead(['owner_id' => $this->userWithRole(Roles::SALES_EXECUTIVE)->id]);
+        $converted = $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]);
+        app(LeadConverter::class)->convert($converted, $exec);
+
+        $this->actingAs($exec)
+            ->from('/leads')
+            ->post('/leads/bulk-delete', ['ids' => [$mine[0]->id, $mine[1]->id, $theirs->id, $converted->id]])
+            ->assertRedirect('/leads')
+            ->assertSessionHas('success', '2 leads removed. 2 kept — converted, or not yours.');
+
+        $this->assertSoftDeleted($mine[0]);
+        $this->assertSoftDeleted($mine[1]);
+        $this->assertNotSoftDeleted($theirs->fresh());
+        $this->assertNotSoftDeleted($converted->fresh());
+    }
+
+    public function test_an_admin_bulk_deletes_anybodys_leads_and_it_is_audited(): void
+    {
+        $admin = $this->userWithRole(Roles::ADMIN);
+        $leads = [$this->lead(), $this->lead(), $this->lead()];
+
+        $this->actingAs($admin)
+            ->post('/leads/bulk-delete', ['ids' => array_map(fn (Lead $lead) => $lead->id, $leads)])
+            ->assertSessionHas('success', '3 leads removed.');
+
+        foreach ($leads as $lead) {
+            $this->assertSoftDeleted($lead);
+        }
+
+        $this->assertSame(3, \Spatie\Activitylog\Models\Activity::where('description', 'lead deleted')->count());
+    }
+
+    public function test_deleting_a_lead_drops_its_pending_follow_ups_but_keeps_finished_ones(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $lead = $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]);
+
+        $pending = \App\Models\FollowUp::create(['lead_id' => $lead->id, 'user_id' => $exec->id, 'due_on' => today(), 'channel' => 'call', 'state' => 'pending']);
+        $done = \App\Models\FollowUp::create(['lead_id' => $lead->id, 'user_id' => $exec->id, 'due_on' => today(), 'channel' => 'call', 'state' => 'done', 'completed_at' => now()]);
+
+        $this->actingAs($exec)->post('/leads/bulk-delete', ['ids' => [$lead->id]]);
+
+        $this->assertNull(\App\Models\FollowUp::find($pending->id));
+        $this->assertNotNull(\App\Models\FollowUp::find($done->id));
+    }
+
+    public function test_bulk_delete_needs_the_permission(): void
+    {
+        $anchor = $this->userWithRole(Roles::ANCHOR);
+
+        $this->actingAs($anchor)->post('/leads/bulk-delete', ['ids' => [$this->lead()->id]])->assertForbidden();
+    }
+
+    public function test_the_list_marks_which_rows_can_be_deleted(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $this->lead(['owner_id' => $exec->id, 'created_by' => $exec->id]);
+
+        $this->actingAs($exec)
+            ->get('/leads')
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('can.delete', true)
+                ->where('leads.data.0.can.delete', true));
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────

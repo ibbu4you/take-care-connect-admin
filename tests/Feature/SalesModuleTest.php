@@ -275,6 +275,21 @@ class SalesModuleTest extends TestCase
     // ── Helpers ────────────────────────────────────────────────────────────
 
     /** @param array<string, mixed> $overrides */
+    public function test_the_proposals_list_offers_the_open_deals_to_write_for(): void
+    {
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $open = $this->deal($exec);
+        $this->deal($exec, ['stage' => PipelineStage::Won, 'outcome' => 'won', 'closed_at' => now()]);
+        $this->deal($this->userWithRole(Roles::SALES_EXECUTIVE));
+
+        $this->actingAs($exec)
+            ->get('/proposals')
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('can.create', true)
+                ->has('openDeals', 1)
+                ->where('openDeals.0.id', $open->id));
+    }
+
     private function deal(User $owner, array $overrides = []): Deal
     {
         $client = Client::create([

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\Deal;
+use App\Models\FollowUp;
 use App\Models\User;
 use App\Support\Csv;
 use App\Support\Roles;
@@ -31,7 +32,7 @@ class ClientController extends Controller
 
         $clients = $this->scopedQuery($request->user())
             ->with(['owner:id,name'])
-            ->withCount(['interviews', 'projects'])
+            ->withCount(['interviews', 'projects', 'deals'])
             ->when($filters['search'] !== '', function (Builder $query) use ($filters) {
                 $term = "%{$filters['search']}%";
                 // Digits only, so a search for "98765 43210" finds a number
@@ -69,6 +70,7 @@ class ClientController extends Controller
             'can' => [
                 'create' => $request->user()->can('clients.create'),
                 'export' => $request->user()->can('clients.export'),
+                'delete' => $request->user()->can('clients.delete'),
             ],
         ]);
     }
@@ -154,7 +156,10 @@ class ClientController extends Controller
                 'createDeal' => $request->user()->can('deals.create'),
                 'bookInterview' => $request->user()->can('interviews.create'),
                 'createProject' => $request->user()->can('projects.create'),
+                'delete' => $request->user()->can('delete', $client),
             ],
+            // Shown beside a greyed-out Delete, so an Admin knows why.
+            'deleteBlocker' => $request->user()->can('clients.delete') ? $client->deletionBlocker() : null,
         ]);
     }
 
@@ -338,7 +343,82 @@ class ClientController extends Controller
             'created_at' => $client->created_at?->toIso8601String(),
             // Answered by the policy per row, so the list never offers a button
             // that would then be refused.
-            'can' => ['edit' => $actor->can('update', $client)],
+            'can' => ['edit' => $actor->can('update', $client), 'delete' => $actor->can('delete', $client)],
+            'delete_blocker' => $actor->can('clients.delete') ? $client->deletionBlocker() : null,
         ];
+    }
+
+    public function destroy(Request $request, Client $client): RedirectResponse
+    {
+        if ($blocker = $client->deletionBlocker()) {
+            abort_unless($request->user()->can('clients.delete'), 403);
+
+            return back()->with('error', "{$client->name}: {$blocker}");
+        }
+
+        $this->authorize('delete', $client);
+
+        $name = $client->name;
+        $this->remove($client);
+
+        return redirect()->route('clients.index')->with('success', "{$name} removed.");
+    }
+
+    /**
+     * Delete several clients at once. Each is checked on its own: one with
+     * work behind it is kept and counted, not allowed to fail the batch.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['integer'],
+        ], ['ids.required' => 'Tick at least one client to delete.']);
+
+        $user = $request->user();
+        $ids = array_unique($validated['ids']);
+        $clients = $this->scopedQuery($user)
+            ->withCount(['interviews', 'projects', 'deals'])
+            ->whereIn('id', $ids)
+            ->get();
+
+        $removed = 0;
+        $skipped = count($ids) - $clients->count();
+
+        foreach ($clients as $client) {
+            if (! $user->can('delete', $client)) {
+                $skipped++;
+
+                continue;
+            }
+
+            $this->remove($client);
+            $removed++;
+        }
+
+        if ($removed === 0) {
+            return back()->with('error', 'None of those clients could be deleted — a client with interviews, projects or deals is kept.');
+        }
+
+        $message = $removed === 1 ? '1 client removed.' : "{$removed} clients removed.";
+
+        if ($skipped > 0) {
+            $message .= " {$skipped} kept — they have interviews, projects or deals.";
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * Soft-delete a client and drop the follow-ups still planned against it.
+     * The deletion itself is written to the audit log by the model.
+     */
+    private function remove(Client $client): void
+    {
+        DB::transaction(function () use ($client) {
+            FollowUp::where('client_id', $client->id)->where('state', 'pending')->delete();
+
+            $client->delete();
+        });
     }
 }
