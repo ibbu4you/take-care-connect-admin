@@ -159,7 +159,11 @@ export default function ArticleEditor({ article, categories, writers, can, delet
                             canDelete={can.delete}
                             blocker={deleteBlocker}
                             label="Delete article"
-                            description="The article and its drafts leave the queue. Its interview goes back to “conducted”, so it can be handed over again. The deletion is recorded in the audit log."
+                            description={
+                                article.interview_code
+                                    ? 'The article and its drafts leave the queue. Its interview goes back to “conducted”, so it can be handed over again. The deletion is recorded in the audit log.'
+                                    : 'The article and its drafts leave the queue. The deletion is recorded in the audit log.'
+                            }
                         />
 
                         {can.update && (

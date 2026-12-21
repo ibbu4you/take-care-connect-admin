@@ -21,6 +21,7 @@ use App\Support\Workflow\InterviewStage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -57,7 +58,9 @@ class ArticleController extends Controller
             ->orderByRaw('due_on IS NULL')
             ->orderBy('due_on')
             ->paginate(20)
-            ->withQueryString()
+            // Not withQueryString(): "?new=1" (open the New article dialog)
+            // would ride along on every page link and reopen it each time.
+            ->appends(Arr::except($request->query(), ['new', 'page']))
             ->through(fn (Article $article) => $this->row($article));
 
         return Inertia::render('Articles/Index', [

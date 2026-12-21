@@ -144,10 +144,23 @@ class InterviewController extends Controller
             ? Lead::visibleTo($request->user())->find($request->integer('lead'))
             : null;
 
+        // Only a client this person can book against. A lead reassigned to them
+        // may have been converted to a colleague's client: preselecting it
+        // filled a field the form hides (they have no such client to choose),
+        // and the booking then failed on an error nobody could see.
+        $clientId = $project?->client_id;
+
+        if ($clientId === null) {
+            $candidate = $request->query('client') ?? $lead?->converted_client_id;
+            $clientId = $candidate !== null && Client::visibleTo($request->user())->whereKey($candidate)->exists()
+                ? (int) $candidate
+                : null;
+        }
+
         return Inertia::render('Interviews/Form', [
             'interview' => null,
             'preselected' => [
-                'client_id' => $project?->client_id ?? $request->query('client') ?? $lead?->converted_client_id,
+                'client_id' => $clientId,
                 'project_id' => $project?->getKey(),
                 'subject_name' => $lead ? ($lead->contact_person ?: $lead->name) : null,
                 'subject_company' => $lead?->name,
@@ -325,6 +338,9 @@ class InterviewController extends Controller
                     'stage' => $deliverable->stage->value,
                     'assignee' => $deliverable->assignee?->only(['id', 'name']),
                     'social_url' => $deliverable->socialPosts()->value('url'),
+                    // A telecaller who booked the interview sees the work listed
+                    // but may not open it; no link that only says "no access".
+                    'can_open' => $request->user()->can('view', $deliverable),
                 ]),
 
             // Shown when an Admin clicks a Delete they cannot use, so they know why.
@@ -414,6 +430,8 @@ class InterviewController extends Controller
         $validated = $request->validate([
             'content_owner_id' => ['nullable', 'integer', ActiveMember::content()],
             'note' => ['nullable', 'string', 'max:1000'],
+            // "Unassigned" picked on purpose, rather than left blank.
+            'to_queue' => ['nullable', 'boolean'],
         ]);
 
         $this->handovers->handOver(
@@ -421,6 +439,7 @@ class InterviewController extends Controller
             $request->user(),
             isset($validated['content_owner_id']) ? User::find($validated['content_owner_id']) : null,
             $validated['note'] ?? null,
+            ! isset($validated['content_owner_id']) && $request->boolean('to_queue'),
         );
 
         return back()->with('success', "{$interview->code} handed to the content team.");
@@ -816,7 +835,11 @@ class InterviewController extends Controller
         $this->authorize('delete', $interview);
 
         $code = $interview->code;
+        $people = $this->peopleOn($interview);
         $interview->delete();
+
+        // Told, as for a cancellation — with no link, since it is gone.
+        Notifier::send($people, 'assigned', "{$code} was deleted: {$interview->title}", null, null, $request->user());
 
         return redirect()->route('interviews.index')->with('success', "{$code} removed.");
     }

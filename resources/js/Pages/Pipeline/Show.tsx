@@ -145,11 +145,7 @@ export default function DealShow({ deal, stages, activityTypes, can, deleteBlock
                             canDelete={can.delete}
                             blocker={deleteBlocker}
                             label="Delete deal"
-                            description={
-                                deal.outcome === 'won'
-                                    ? 'This deal was won, so revenue figures and target progress will drop by its value. Its proposals and planned follow-ups are deleted with it. The deletion is recorded in the audit log.'
-                                    : 'Its proposals and planned follow-ups are deleted with it. The deletion is recorded in the audit log.'
-                            }
+                            description="Its draft proposals and planned follow-ups are deleted with it. The deletion is recorded in the audit log."
                         />
 
                         {/* The keyboard's way to move a deal — the board only offers dragging. */}

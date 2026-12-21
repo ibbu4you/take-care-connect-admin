@@ -339,6 +339,183 @@ class ReviewFixesTest extends TestCase
             ->assertSessionHasErrors(['email' => 'Your account has been deactivated. Speak to an administrator.']);
     }
 
+    // ── Second review ──────────────────────────────────────────────────────
+
+    public function test_unassigned_at_handover_sends_it_to_the_queue_over_a_booked_writer(): void
+    {
+        $booked = $this->userWithRole(Roles::CONTENT);
+        $interview = $this->readyToHandOver(['content_owner_id' => $booked->id]);
+
+        $this->actingAs(User::find($interview->anchor_id))
+            ->post("/interviews/{$interview->id}/handover", ['content_owner_id' => '', 'to_queue' => true])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull(Article::where('interview_id', $interview->id)->value('writer_id'));
+        $this->assertNull($interview->fresh()->content_owner_id);
+        $this->assertStringContainsString('shared content queue', $booked->unreadNotifications()->first()->data['title']);
+    }
+
+    public function test_handing_over_without_choosing_still_keeps_the_booked_writer(): void
+    {
+        $booked = $this->userWithRole(Roles::CONTENT);
+        $interview = $this->readyToHandOver(['content_owner_id' => $booked->id]);
+
+        $this->actingAs(User::find($interview->anchor_id))
+            ->post("/interviews/{$interview->id}/handover", [])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($booked->id, Article::where('interview_id', $interview->id)->value('writer_id'));
+    }
+
+    public function test_the_error_page_keeps_account_details_from_a_half_signed_in_session(): void
+    {
+        $admin = $this->userWithRole(Roles::ADMIN);
+        $admin->forceFill([
+            'two_factor_secret' => 'JBSWY3DPEHPK3PXP',
+            'two_factor_recovery_codes' => ['one', 'two'],
+            'two_factor_confirmed_at' => now(),
+        ])->save();
+
+        // Password given, two-factor not answered.
+        $this->actingAs($admin->fresh())
+            ->get('/leads/999999')
+            ->assertNotFound()
+            ->assertInertia(fn ($page) => $page->where('auth.user', null)->where('auth.permissions', []));
+
+        $off = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $off->forceFill(['is_active' => false])->save();
+
+        $this->actingAs($off)
+            ->get('/leads/999999')
+            ->assertInertia(fn ($page) => $page->where('auth.user', null));
+    }
+
+    public function test_a_closed_deal_is_kept(): void
+    {
+        $admin = $this->userWithRole(Roles::ADMIN);
+        $deal = $this->deal($admin);
+        $deal->forceFill(['stage' => PipelineStage::Won, 'outcome' => 'won', 'actual_value' => 250000, 'closed_at' => now()])->save();
+
+        $this->actingAs($admin)->delete("/deals/{$deal->id}")->assertForbidden();
+        $this->assertNotSoftDeleted($deal->fresh());
+        $this->assertStringContainsString('closed as won', $deal->fresh()->deletionBlocker());
+    }
+
+    public function test_a_manager_can_undo_their_import_into_an_executives_name(): void
+    {
+        $manager = $this->userWithRole(Roles::SALES_MANAGER);
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $imported = $this->lead($exec);
+        $imported->forceFill(['created_by' => $manager->id, 'status' => LeadStatus::New])->save();
+        $worked = $this->lead($exec);
+        $worked->forceFill(['created_by' => $manager->id, 'status' => LeadStatus::Interested])->save();
+
+        $this->actingAs($manager)->post('/leads/bulk-delete', ['ids' => [$imported->id, $worked->id]]);
+
+        $this->assertSoftDeleted($imported);
+        $this->assertNotSoftDeleted($worked->fresh());
+    }
+
+    public function test_new_article_flag_stays_off_the_page_links(): void
+    {
+        $writer = $this->userWithRole(Roles::CONTENT);
+        foreach (range(1, 21) as $n) {
+            $this->actingAs($writer)->post('/articles', ['title' => "Piece {$n}", 'target_type' => 'post']);
+        }
+
+        $this->actingAs($writer)
+            ->get('/articles?new=1&stage=')
+            ->assertInertia(fn ($page) => $page->where(
+                'articles.links',
+                fn ($links) => collect($links)->pluck('url')->filter()->every(fn ($url) => ! str_contains($url, 'new=')),
+            ));
+    }
+
+    public function test_creative_work_is_not_a_link_for_someone_who_cannot_open_it(): void
+    {
+        $work = $this->deliverable();
+        $telecaller = $this->userWithRole(Roles::TELECALLER);
+        $work->deliverableOf->forceFill(['scheduled_by' => $telecaller->id])->save();
+
+        $this->actingAs($telecaller)
+            ->get("/interviews/{$work->deliverable_of_id}")
+            ->assertInertia(fn ($page) => $page->where('deliverables.0.can_open', false));
+    }
+
+    public function test_booking_from_a_lead_skips_a_client_that_is_not_yours(): void
+    {
+        $first = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $second = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $client = Client::create(['name' => 'Kovai Brass', 'status' => 'active', 'owner_id' => $first->id, 'created_by' => $first->id]);
+        $lead = $this->lead($second);
+        $lead->forceFill(['status' => LeadStatus::Converted, 'converted_client_id' => $client->id])->save();
+
+        $this->actingAs($second)
+            ->get("/interviews/create?lead={$lead->id}&client={$client->id}")
+            ->assertInertia(fn ($page) => $page
+                ->where('preselected.client_id', null)
+                ->where('preselected.from_lead', $lead->name));
+    }
+
+    public function test_deleting_an_interview_tells_the_people_on_it(): void
+    {
+        $admin = $this->userWithRole(Roles::ADMIN);
+        $interview = $this->interview();
+
+        $this->actingAs($admin)->delete("/interviews/{$interview->id}")->assertRedirect('/interviews');
+
+        $data = User::find($interview->anchor_id)->unreadNotifications()->first()->data;
+        $this->assertStringContainsString('was deleted', $data['title']);
+        $this->assertNull($data['url']);
+    }
+
+    public function test_two_people_level_at_the_top_share_it(): void
+    {
+        $first = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $second = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        foreach ([$first, $second] as $seller) {
+            $this->deal($seller)->forceFill(['stage' => PipelineStage::Won, 'outcome' => 'won', 'actual_value' => 50000, 'closed_at' => now()])->save();
+        }
+
+        $this->actingAs($first)
+            ->get('/targets')
+            ->assertInertia(fn ($page) => $page
+                ->where('personal.rank.leading', true)
+                ->where('personal.rank.tied_with', 1));
+    }
+
+    public function test_a_deal_due_months_ago_is_overdue_not_this_month(): void
+    {
+        $this->travelTo(now()->startOfMonth()->addDays(9)->setTime(12, 0));
+        $exec = $this->userWithRole(Roles::SALES_EXECUTIVE);
+        $this->deal($exec)->forceFill(['expected_close_on' => now()->subMonths(3)])->save();
+
+        $this->actingAs($exec)
+            ->get('/targets')
+            ->assertInertia(fn ($page) => $page
+                ->where('personal.path.0.this_month', false)
+                ->where('personal.path.0.overdue', true)
+                ->where('personal.pipeline_this_month', 0));
+    }
+
+    private function readyToHandOver(array $attributes = []): Interview
+    {
+        $interview = $this->interview(['stage' => InterviewStage::Conducted, 'scheduled_at' => now()->subDay(), ...$attributes]);
+
+        InterviewAsset::create([
+            'interview_id' => $interview->id,
+            'kind' => 'document',
+            'path' => 'interviews/1/write-up.docx',
+            'uploaded_by' => $interview->anchor_id,
+        ]);
+        $interview->update([
+            'recording_url' => 'https://drive.google.com/file/d/x/view',
+            'qa_summary' => 'A patient account of building a craft business.',
+        ]);
+
+        return $interview->fresh();
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────
 
     private function deal(User $owner): Deal

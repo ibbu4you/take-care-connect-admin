@@ -148,18 +148,24 @@ class TargetController extends Controller
             default => 'behind',
         };
 
+        // Due this month — not months ago. An open deal whose date has long
+        // passed is overdue, not "closing this month", and does not prop up
+        // the forecast.
+        $closesThisMonth = fn (Deal $deal): bool => $deal->expected_close_on !== null
+            && $deal->expected_close_on->between($start, $end);
+
         // The deals that could still land this month, likeliest money first.
         $open = Deal::where('owner_id', $user->id)
             ->open()
             ->with('client:id,name')
             ->get(['id', 'code', 'title', 'client_id', 'stage', 'expected_value', 'probability', 'expected_close_on'])
             ->sortByDesc(fn (Deal $deal) => [
-                $deal->expected_close_on !== null && $deal->expected_close_on->lte($end) ? 1 : 0,
+                $closesThisMonth($deal) ? 1 : 0,
                 $deal->weightedValue(),
             ])
             ->values();
 
-        $closingThisMonth = $open->filter(fn (Deal $deal) => $deal->expected_close_on !== null && $deal->expected_close_on->lte($end));
+        $closingThisMonth = $open->filter(fn (Deal $deal) => $closesThisMonth($deal));
 
         $path = $open->take(5)->map(fn (Deal $deal) => [
             'id' => $deal->id,
@@ -171,7 +177,8 @@ class TargetController extends Controller
             'value' => (float) $deal->expected_value,
             'probability' => (int) ($deal->probability ?? 0),
             'closes_on' => $deal->expected_close_on?->toDateString(),
-            'this_month' => $deal->expected_close_on !== null && $deal->expected_close_on->lte($end),
+            'this_month' => $closesThisMonth($deal),
+            'overdue' => $deal->expected_close_on !== null && $deal->expected_close_on->lt(today()),
         ])->all();
 
         // The last six months, oldest first, for the streak and the bars.
@@ -243,6 +250,8 @@ class TargetController extends Controller
                 'of' => $board->count(),
                 // Top on their own merit — not merely level with everyone on nothing.
                 'leading' => $position === 0 && $mine['won'] > 0,
+                // Others on exactly the same figure: a shared place, not a lead.
+                'tied_with' => $mine === null ? 0 : $board->where('won', $mine['won'])->count() - 1,
                 // Named only to say who to catch — the leaderboard shows the same.
                 'next_name' => $ahead['name'] ?? null,
                 'gap' => $ahead ? round($ahead['won'] - $mine['won'], 2) : null,

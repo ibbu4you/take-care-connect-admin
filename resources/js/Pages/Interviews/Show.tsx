@@ -111,6 +111,7 @@ interface ShowProps {
         stage: string;
         assignee: { id: number; name: string } | null;
         social_url: string | null;
+        can_open: boolean;
     }>;
     can: {
         commission: boolean;
@@ -183,7 +184,7 @@ export default function InterviewShow({
                             canDelete={can.delete}
                             blocker={deleteBlocker}
                             label="Delete interview"
-                            description="The interview leaves the calendar and every list, along with its unfinished assignments. If it simply is not happening, cancel it instead — that keeps the record. The deletion is recorded in the audit log."
+                            description="The interview leaves the calendar and every list, and everyone on it is told. If it simply is not happening, cancel it instead — that keeps the record. The deletion is recorded in the audit log."
                         />
 
                         {can.handover && (
@@ -819,30 +820,44 @@ function CreativeCard({
                 />
             ) : (
                 <ul className="divide-y divide-border">
-                    {deliverables.map((item) => (
-                        <li key={item.id}>
-                            <Link
-                                href={`/deliverables/${item.id}`}
-                                className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
-                            >
-                                <StageBadge family="deliverable" stage={item.stage} dot />
+                    {deliverables.map((item) => {
+                        const row = (
+                            <>
+                                    <StageBadge family="deliverable" stage={item.stage} dot />
 
-                                <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-medium">
-                                        {item.kind_label}
-                                        {item.slot_number > 1 ? ` ${item.slot_number}` : ''}
-                                    </p>
-                                    <p className="truncate text-xs text-muted-foreground tabular">{item.code}</p>
-                                </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-sm font-medium">
+                                            {item.kind_label}
+                                            {item.slot_number > 1 ? ` ${item.slot_number}` : ''}
+                                        </p>
+                                        <p className="truncate text-xs text-muted-foreground tabular">{item.code}</p>
+                                    </div>
 
-                                {item.social_url && (
-                                    <ExternalLink className="size-3.5 shrink-0 text-success" aria-label="Live" />
+                                    {item.social_url && (
+                                        <ExternalLink className="size-3.5 shrink-0 text-success" aria-label="Live" />
+                                    )}
+
+                                    {item.assignee && <Avatar name={item.assignee.name} size="sm" />}
+                            </>
+                        );
+
+                        // Listed for everyone on the interview, but a link only
+                        // for those who may open it.
+                        return (
+                            <li key={item.id}>
+                                {item.can_open ? (
+                                    <Link
+                                        href={`/deliverables/${item.id}`}
+                                        className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
+                                    >
+                                        {row}
+                                    </Link>
+                                ) : (
+                                    <div className="flex items-center gap-3 px-5 py-3">{row}</div>
                                 )}
-
-                                {item.assignee && <Avatar name={item.assignee.name} size="sm" />}
-                            </Link>
-                        </li>
-                    ))}
+                            </li>
+                        );
+                    })}
                 </ul>
             )}
         </Card>
@@ -1023,9 +1038,12 @@ function HandoverDialog({
     writers: Array<{ id: number; name: string }>;
     contentOwnerId: number | null;
 }) {
-    // The writer chosen at booking, if there was one.
-    const { data, setData, post, processing, errors } = useForm({
-        content_owner_id: contentOwnerId != null ? String(contentOwnerId) : '',
+    // The writer chosen at booking — unless they have since been switched off,
+    // when the list no longer has them and the field would show "Unassigned"
+    // while still sending their id.
+    const booked = contentOwnerId != null ? writers.find((writer) => writer.id === contentOwnerId) : undefined;
+    const { data, setData, post, processing, errors, transform } = useForm({
+        content_owner_id: booked ? String(booked.id) : '',
         note: '',
     });
 
@@ -1041,6 +1059,8 @@ function HandoverDialog({
     const refusal = pageErrors.handover;
 
     function submit() {
+        // "Unassigned" is a choice: the shared queue, even over a booked writer.
+        transform((form) => ({ ...form, to_queue: form.content_owner_id === '' }));
         post(`/interviews/${interviewId}/handover`, {
             preserveScroll: true,
             onSuccess: onClose,
@@ -1073,7 +1093,11 @@ function HandoverDialog({
                     label="Writer"
                     htmlFor="content_owner_id"
                     error={errors.content_owner_id}
-                    hint="Leave unassigned to put it in the shared content queue."
+                    hint={
+                        booked
+                            ? `Booked for ${booked.name}. Choose Unassigned to put it in the shared content queue instead.`
+                            : 'Leave unassigned to put it in the shared content queue.'
+                    }
                 >
                     <Select
                         id="content_owner_id"

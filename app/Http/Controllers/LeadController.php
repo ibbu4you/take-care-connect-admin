@@ -368,7 +368,7 @@ class LeadController extends Controller
         $removed = 0;
         $skipped = 0;
 
-        $leads = Lead::visibleTo($user)->whereIn('id', array_unique($validated['ids']))->get();
+        $leads = Lead::visibleTo($user)->withCount('calls')->whereIn('id', array_unique($validated['ids']))->get();
         // Ids that are not visible at all count as skipped too.
         $skipped += count(array_unique($validated['ids'])) - $leads->count();
 

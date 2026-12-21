@@ -52,6 +52,7 @@ export interface PathDeal {
     probability: number;
     closes_on: string | null;
     this_month: boolean;
+    overdue: boolean;
 }
 
 export interface Personal {
@@ -67,7 +68,14 @@ export interface Personal {
     path: PathDeal[];
     history: Array<{ period: string; label: string; won: number; target: number; hit: boolean }>;
     streak: number;
-    rank: { position: number; of: number; leading: boolean; next_name: string | null; gap: number | null } | null;
+    rank: {
+        position: number;
+        of: number;
+        leading: boolean;
+        tied_with: number;
+        next_name: string | null;
+        gap: number | null;
+    } | null;
     incentive_at_target: number | null;
 }
 
@@ -330,7 +338,7 @@ function BigRing({ percent, empty }: { percent: number; empty: boolean }) {
     return (
         <div className="relative mx-auto size-40 shrink-0 md:mx-0 md:size-44">
             <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden="true">
-                <circle cx="60" cy="60" r="52" fill="none" strokeWidth="12" className="stroke-white/20" />
+                <circle cx="60" cy="60" r="52" fill="none" strokeWidth="12" className="stroke-primary-foreground/20" />
                 {value > 0 && (
                     <circle
                         cx="60"
@@ -341,7 +349,7 @@ function BigRing({ percent, empty }: { percent: number; empty: boolean }) {
                         strokeLinecap="round"
                         pathLength={100}
                         strokeDasharray={`${value} 100`}
-                        className="stroke-white transition-[stroke-dasharray] duration-1000"
+                        className="stroke-primary-foreground transition-[stroke-dasharray] duration-1000"
                     />
                 )}
             </svg>
@@ -381,7 +389,7 @@ function MilestoneTrack({ percent, pacePercent }: { percent: number; pacePercent
                         style={{ left: `${pacePercent}%`, height: '22px' }}
                         title={`Where an even pace would put you today: ${pacePercent}%`}
                     >
-                        <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-warning px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                        <span className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-warning px-1.5 py-0.5 text-[10px] font-semibold text-warning-foreground">
                             Today
                         </span>
                     </div>
@@ -561,6 +569,7 @@ function PathToTarget({
                                             <span className="truncate font-medium">{deal.title}</span>
                                             <Pill tone={stageTone(deal.stage)}>{deal.stage_label}</Pill>
                                             {deal.this_month && <Pill tone="warning">Closes this month</Pill>}
+                                            {deal.overdue && <Pill tone="danger">Overdue</Pill>}
                                         </div>
                                         <p className="mt-1 truncate text-xs text-muted-foreground">
                                             {[deal.client, deal.closes_on ? `closes ${date(deal.closes_on)}` : null]
@@ -613,6 +622,8 @@ function stageTone(stage: string): Tone {
 
 function RankCard({ rank }: { rank: NonNullable<Personal['rank']> }) {
     const leading = rank.leading;
+    // Top, but on the same figure as somebody else.
+    const joint = leading && rank.tied_with > 0;
     // Nobody ahead and not leading: everyone is level, usually on nothing yet.
     const level = !leading && rank.next_name === null;
 
@@ -630,14 +641,18 @@ function RankCard({ rank }: { rank: NonNullable<Personal['rank']> }) {
                 <div className="min-w-0">
                     <p className="text-sm text-muted-foreground">Team leaderboard</p>
                     <p className="font-semibold">
-                        {leading
+                        {joint
+                            ? 'You share the top spot'
+                            : leading
                             ? 'You are leading the team!'
                             : level
                               ? 'Everyone is level'
                               : `#${rank.position} of ${rank.of}`}
                     </p>
                     <p className="mt-0.5 text-sm text-muted-foreground">
-                        {leading
+                        {joint
+                            ? 'Level at the top — the next deal won makes it yours alone.'
+                            : leading
                             ? 'Stay on top — everyone is chasing you.'
                             : level
                               ? 'Nobody is ahead of you yet — the next deal won puts you on top.'

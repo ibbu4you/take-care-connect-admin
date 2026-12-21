@@ -48,9 +48,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => RoleOrPermissionMiddleware::class,
         ]);
 
-        // The login form is the only place a token can expire in normal use —
-        // leaving a tab open overnight. Excluding it turns a dead-end 419 into
-        // an ordinary "those credentials did not match".
+        // Nothing is excluded from the CSRF check. A token that expired in a
+        // tab left open overnight is handled by the 419 branch below instead:
+        // back to the form, input kept, with "That page expired".
         $middleware->validateCsrfTokens(except: []);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -97,8 +97,24 @@ return Application::configure(basePath: dirname(__DIR__))
                 // middleware runs, so its shared props (who is signed in, what
                 // they may open) are missing. Without them a signed-in person
                 // was shown "Sign in" and no way back into the app.
+                //
+                // Only for somebody fully signed in, though. A missing record
+                // fails before the `active` and `2fa` checks run too, so the
+                // password alone — or a switched-off account — must not get
+                // the signed-in page with its name and permission list.
                 if ($request->hasSession() && $request->session()->isStarted()) {
-                    Inertia::share(app(HandleInertiaRequests::class)->share($request));
+                    $user = $request->user();
+                    $signedIn = $user !== null
+                        && $user->is_active
+                        && (! $user->hasTwoFactorEnabled() || $request->session()->get('two_factor_passed'));
+
+                    Inertia::share([
+                        ...app(HandleInertiaRequests::class)->share($request),
+                        ...($signedIn ? [] : [
+                            'auth' => ['user' => null, 'permissions' => []],
+                            'notifications' => ['unread' => 0],
+                        ]),
+                    ]);
                 }
 
                 return Inertia::render('Errors/Status', ['status' => $status])

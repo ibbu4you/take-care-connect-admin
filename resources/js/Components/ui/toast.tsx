@@ -141,8 +141,15 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
                     <button
                         type="button"
                         onClick={() => {
-                            toast.action!.onOpen?.();
-                            router.visit(toast.action!.href);
+                            const { href, onOpen } = toast.action!;
+                            onOpen?.();
+                            // An outside address (the public story) opens in a
+                            // new tab; Inertia can only visit pages of this app.
+                            if (/^https?:\/\//.test(href)) {
+                                window.open(href, '_blank', 'noopener');
+                            } else {
+                                router.visit(href);
+                            }
                             onDismiss();
                         }}
                         className="mt-1 text-sm font-medium text-primary hover:underline"

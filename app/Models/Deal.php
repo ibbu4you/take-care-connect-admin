@@ -197,6 +197,12 @@ class Deal extends Model
      */
     public function deletionBlocker(): ?string
     {
+        // Won or lost is a record: revenue, targets and the leaderboard
+        // are counted from it.
+        if ($this->outcome !== null) {
+            return 'It is closed as '.($this->outcome === PipelineStage::Won->value ? 'won' : 'lost').', so the record is kept.';
+        }
+
         $seen = $this->proposals()
             ->whereIn('status', [ProposalStatus::Sent, ProposalStatus::Accepted, ProposalStatus::Declined])
             ->count();

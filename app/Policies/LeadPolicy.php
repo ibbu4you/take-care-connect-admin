@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Models\User;
 use App\Support\Roles;
 use App\Support\Scope;
+use App\Support\Workflow\LeadStatus;
 
 /**
  * Who may see and work a lead.
@@ -75,7 +76,7 @@ class LeadPolicy
      * never deletable: it is the provenance of a live client.
      *
      * An Admin may delete any of them; everybody
-     * else only the leads they own — or added and nobody has taken on yet. The
+     * else only the leads they own — or added and nobody has worked yet. The
      * permission alone used to be enough, so one salesperson could delete
      * another's list.
      */
@@ -95,7 +96,16 @@ class LeadPolicy
             return true;
         }
 
-        return $lead->owner_id === $actor->getKey()
-            || ($lead->owner_id === null && $lead->created_by === $actor->getKey());
+        if ($lead->owner_id === $actor->getKey()
+            || ($lead->owner_id === null && $lead->created_by === $actor->getKey())) {
+            return true;
+        }
+
+        // Whoever added it to somebody else's list — a manager's import into
+        // an executive's name — may take it back while nobody has worked it:
+        // still New, never called. That is how a bad import is undone.
+        return $lead->created_by === $actor->getKey()
+            && $lead->status === LeadStatus::New
+            && ($lead->calls_count ?? $lead->calls()->count()) === 0;
     }
 }

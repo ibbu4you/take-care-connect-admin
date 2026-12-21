@@ -150,18 +150,16 @@ export function NotificationWatcher() {
     // Browsers allow sound only after an interaction with the page.
     useEffect(() => {
         // Click and touchend, not pointerdown: phones (iOS above all) do not
-        // count a touch's pointerdown as permission to play sound.
+        // count a touch's pointerdown as permission to play sound. Kept
+        // listening, not removed after the first success: a phone suspends
+        // the sound again when the tab goes to the background, and the next
+        // tap has to wake it. When it is already running this does nothing.
         const events = ['click', 'touchend', 'keydown'] as const;
-        const detach = () => events.forEach((name) => window.removeEventListener(name, unlock));
-        const unlock = () => {
-            void unlockAudio().then((allowed) => {
-                if (allowed) detach();
-            });
-        };
+        const unlock = () => void unlockAudio();
 
         events.forEach((name) => window.addEventListener(name, unlock));
 
-        return detach;
+        return () => events.forEach((name) => window.removeEventListener(name, unlock));
     }, []);
 
     return null;

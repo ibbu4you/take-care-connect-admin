@@ -44,7 +44,7 @@ class SalesBookInterviewTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('Interviews/Form')
-                ->where('preselected.client_id', (string) $client)
+                ->where('preselected.client_id', (int) $client)
                 ->where('preselected.subject_name', 'Meena Raghavan')
                 ->where('preselected.subject_company', $lead->name)
                 ->has('writers', 0));
