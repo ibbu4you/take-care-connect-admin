@@ -29,6 +29,7 @@ class DemoSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,
             CategorySeeder::class,
+            AttendanceDefaultsSeeder::class,
             UserSeeder::class,
             DemoInterviewSeeder::class,
             DemoDeliverableSeeder::class,
@@ -36,6 +37,7 @@ class DemoSeeder extends Seeder
             DemoSalesSeeder::class,
             // After sales: projects attach to the clients and deals it creates.
             DemoProjectSeeder::class,
+            DemoAttendanceSeeder::class,
         ]);
 
         $this->command?->newLine();

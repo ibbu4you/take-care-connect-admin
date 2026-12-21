@@ -35,4 +35,18 @@ return [
         ],
     ],
 
+    /*
+     | Turning a check-in's coordinates into a street address.
+     |
+     | OpenStreetMap's Nominatim is free and needs no key, but its usage policy
+     | asks for an identifying User-Agent with a contact address and no more than
+     | one request a second — App\Services\Geocoder keeps to both. Set
+     | GEOCODER_DRIVER=none to store coordinates only.
+     */
+    'geocoding' => [
+        'driver' => env('GEOCODER_DRIVER', 'nominatim'),
+        'url' => env('GEOCODER_URL', 'https://nominatim.openstreetmap.org/reverse'),
+        'contact' => env('GEOCODER_CONTACT'),
+    ],
+
 ];

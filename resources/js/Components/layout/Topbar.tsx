@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Bell, ChevronRight, Menu, Search } from 'lucide-react';
 import { useMemo } from 'react';
+import { AttendanceChip } from '@/Components/attendance/AttendanceProvider';
 import { activeHref, NAV } from '@/config/nav';
 import type { SharedProps } from '@/types';
 
@@ -41,6 +42,10 @@ export function Topbar({ onOpenNav, onOpenSearch, titleRef, actionsRef }: Topbar
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+                <div className="mr-1">
+                    <AttendanceChip />
+                </div>
+
                 {/*
                   | A button, not an input: it opens the command palette (also on
                   | Ctrl/Cmd-K), and a real input here would have to capture the

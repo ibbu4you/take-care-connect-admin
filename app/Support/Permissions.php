@@ -31,6 +31,16 @@ final class Permissions
      *
      * @var array<string, array{label: string, permissions: array<string, string>}>
      */
+    /**
+     * Permissions about the holder's own day, not about anybody else.
+     *
+     * `attendance.mark` means "I check in": Admin deliberately does not hold
+     * it, yet handing it out gives nobody power over anybody. So it is left
+     * out of the rule that you may only grant what you hold — otherwise Admin
+     * could not create or promote anybody into a role that checks in.
+     */
+    public const SELF_ONLY = ['attendance.mark'];
+
     public const GROUPS = [
         /*
          | Leads come before clients, in the catalogue and in the work.
@@ -193,6 +203,37 @@ final class Permissions
             'permissions' => [
                 'reports.view' => 'See reports covering their own work',
                 'reports.view.all' => 'See organisation-wide reports',
+            ],
+        ],
+
+        /*
+         | Attendance.
+         |
+         | `attendance.mark` is a duty rather than a capability: holding it is
+         | what makes somebody expected to check in, so the nightly close marks
+         | them absent when they do not. That is why Admin, who holds
+         | everything else, does not hold it — see Roles::admin().
+         */
+        'attendance' => [
+            'label' => 'Attendance',
+            'permissions' => [
+                'attendance.mark' => 'Check in and out, and log their work every hour',
+                'attendance.view' => 'See their own attendance',
+                'attendance.view.all' => 'See everyone\'s attendance, locations and work logs',
+                'attendance.manage' => 'Add, edit and delete anyone\'s attendance and work logs',
+                'attendance.approve' => 'Approve or reject attendance correction requests',
+                'attendance.setup' => 'Manage shifts, holidays and week-offs',
+                'attendance.export' => 'Export the attendance register',
+            ],
+        ],
+
+        'leave' => [
+            'label' => 'Leave',
+            'permissions' => [
+                'leave.request' => 'Apply for leave',
+                'leave.view.all' => 'See everyone\'s leave',
+                'leave.approve' => 'Approve or reject leave requests',
+                'leave.manage' => 'Manage leave types, balances, and anyone\'s leave',
             ],
         ],
 

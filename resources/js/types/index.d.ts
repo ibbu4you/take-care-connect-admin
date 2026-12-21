@@ -1,4 +1,5 @@
 import type { Config as ZiggyConfig } from 'ziggy-js';
+import type { AttendanceState } from '@/lib/attendance';
 
 export interface AuthUser {
     id: number;
@@ -29,6 +30,8 @@ export interface SharedProps {
     notifications: {
         unread: number;
     };
+    /** Today's check-in state; null for anybody not expected to check in. */
+    attendance: AttendanceState | null;
     flash: Flash;
     errors: Record<string, string>;
     ziggy: ZiggyConfig & { location: string };

@@ -5,10 +5,12 @@ import {
     BellRing,
     CalendarCheck2,
     CalendarDays,
+    CalendarX2,
     ChevronDown,
     Clapperboard,
     Clock3,
     FileText,
+    Fingerprint,
     Handshake,
     Mic,
     PartyPopper,
@@ -320,6 +322,8 @@ const KIND_ICONS: Record<string, LucideIcon> = {
     article: FileText,
     deliverable: Clapperboard,
     deal: Handshake,
+    attendance: Fingerprint,
+    leave: CalendarX2,
 };
 
 const ATTENTION_GROUPS: Array<{ tone: AttentionItem['tone']; label: string; pill: Tone }> = [

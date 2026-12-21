@@ -243,11 +243,32 @@ What it drives:
 | When | What |
 |---|---|
 | every minute | drains the queue (thumbnails, exports) and exits |
+| every minute | attendance: "log your last hour" reminders, and the missed-log alert to Admin |
+| 23:50 IST, daily | attendance: checks out anybody still in, marks absences |
 | 08:00 IST, weekdays | the morning digest — one notification per person |
 | Sunday 03:00 | clears read notifications older than 60 days |
 | daily | prunes expired sessions |
 
 Check it took effect the next day: if jobs are piling up, `tcc:health` says so.
+
+---
+
+### Attendance
+
+Attendance needs no setup beyond the cron entry. Two things in `.env`:
+
+```
+GEOCODER_DRIVER=nominatim
+GEOCODER_CONTACT=you@takecareconnect.com
+```
+
+The contact goes in the User-Agent Nominatim sees, as its usage policy asks.
+Without addresses (`GEOCODER_DRIVER=none`) coordinates and a map link are still
+stored. Run `php artisan config:cache` after changing either.
+
+`scripts/deploy.sh` does the rest: `migrate` creates the tables, and its
+`db:seed` grants the new permissions and adds a default shift (09:30–18:30,
+Sunday off) and leave types the first time. Change both in *Attendance setup*.
 
 ---
 

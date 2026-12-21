@@ -50,6 +50,26 @@ Schedule::command('tcc:reminders')
     ->withoutOverlapping();
 
 /*
+ | Attendance.
+ |
+ | The hourly work-log reminder checks every minute who has just finished an
+ | hour without logging it; each slot is reminded about once, so running it
+ | this often costs a query, not a flood of notifications.
+ |
+ | The day is closed at 23:50 India time — late enough that nobody is still
+ | expected to be working, early enough to finish before the date changes.
+ */
+Schedule::command('tcc:attendance-reminders')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->runInBackground();
+
+Schedule::command('tcc:attendance-close')
+    ->dailyAt('23:50')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping();
+
+/*
  | Housekeeping.
  |
  | Read notifications older than two months are cleared; unread ones are never

@@ -13,8 +13,8 @@ use Illuminate\Database\Seeder;
  * deals, the first thing the team would do on their new system is delete
  * things — and the first real month of figures would be wrong.
  *
- * So this seeds only the two things every installation genuinely needs: the
- * permission catalogue and the category list. Demo data lives in
+ * So this seeds only what every installation genuinely needs: the permission
+ * catalogue, the category list, and a default shift and leave types. Demo data lives in
  * {@see DemoSeeder}, which has to be asked for by name and refuses to run in
  * production at all.
  */
@@ -25,6 +25,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RolePermissionSeeder::class,
             CategorySeeder::class,
+            AttendanceDefaultsSeeder::class,
         ]);
 
         $this->command?->newLine();

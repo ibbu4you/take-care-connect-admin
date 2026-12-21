@@ -63,6 +63,15 @@ class HandleInertiaRequests extends Middleware
                 'unread' => fn () => $user ? $user->unreadNotifications()->count() : 0,
             ],
 
+            /*
+             | Today's attendance, for the check-in chip and the hourly reminder.
+             |
+             | Null for anybody not expected to check in. The browser schedules
+             | its own popup from `next_log_due_at`, so no polling is needed to
+             | know when the next hour ends.
+             */
+            'attendance' => fn () => \App\Services\Attendance\Present::state($user),
+
             'app' => [
                 'name' => config('app.name'),
             ],

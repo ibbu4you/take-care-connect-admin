@@ -1,6 +1,10 @@
 <?php
 
 use App\Http\Controllers\ArticleAssetController;
+use App\Http\Controllers\AttendanceAdminController;
+use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AttendanceCorrectionController;
+use App\Http\Controllers\AttendanceSetupController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\LoginController;
@@ -19,6 +23,7 @@ use App\Http\Controllers\InterviewMessageController;
 use App\Http\Controllers\LeadCallController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadImportController;
+use App\Http\Controllers\LeaveController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PerformanceController;
 use App\Http\Controllers\ProfileController;
@@ -30,6 +35,7 @@ use App\Http\Controllers\SalesController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\TargetController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\WorkLogController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -243,6 +249,70 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
     | `deals.close` is separate again because it is the one action that writes
     | the revenue every attainment figure is a sum of.
     */
+    /*
+     | Attendance and leave.
+     |
+     | The employee's side (check in, log the hour, check out, ask for leave or a
+     | correction) needs only `attendance.mark` / `leave.request`, checked in the
+     | controllers. Admin's side is split by what it does: reading everyone's
+     | records (`attendance.view.all`), changing them (`attendance.manage`),
+     | deciding on requests (`attendance.approve`, `leave.approve`) and setting up
+     | shifts, holidays and leave types (`attendance.setup`, `leave.manage`).
+     */
+    Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
+    Route::get('/attendance/status', [AttendanceController::class, 'status'])->name('attendance.status');
+    Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('throttle:20,1')->name('attendance.check-in');
+    Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->middleware('throttle:20,1')->name('attendance.check-out');
+    Route::post('/attendance/logs', [WorkLogController::class, 'store'])->middleware('throttle:30,1')->name('attendance.logs.store');
+    Route::patch('/attendance/logs/{log}', [WorkLogController::class, 'update'])->name('attendance.logs.update');
+    Route::delete('/attendance/logs/{log}', [WorkLogController::class, 'destroy'])->name('attendance.logs.destroy');
+    Route::post('/attendance/corrections', [AttendanceCorrectionController::class, 'store'])->name('attendance.corrections.store');
+    Route::delete('/attendance/corrections/{correction}', [AttendanceCorrectionController::class, 'destroy'])->name('attendance.corrections.destroy');
+
+    Route::middleware('permission:attendance.view.all')->group(function () {
+        Route::get('/attendance/today', [AttendanceAdminController::class, 'today'])->name('attendance.today');
+        Route::get('/attendance/register', [AttendanceAdminController::class, 'register'])->name('attendance.register');
+        Route::get('/attendance/logs', [AttendanceAdminController::class, 'logs'])->name('attendance.logs');
+        Route::get('/attendance/people/{user}', [AttendanceAdminController::class, 'person'])->name('attendance.person');
+    });
+
+    Route::get('/attendance/register/export', [AttendanceAdminController::class, 'export'])
+        ->middleware('permission:attendance.export')
+        ->name('attendance.register.export');
+
+    Route::middleware('permission:attendance.manage')->group(function () {
+        Route::post('/attendance/people/{user}/days', [AttendanceAdminController::class, 'storeDay'])->name('attendance.days.store');
+        Route::patch('/attendance/days/{day}', [AttendanceAdminController::class, 'updateDay'])->name('attendance.days.update');
+        Route::delete('/attendance/days/{day}', [AttendanceAdminController::class, 'destroyDay'])->name('attendance.days.destroy');
+        Route::post('/attendance/days/{day}/logs', [WorkLogController::class, 'adminStore'])->name('attendance.days.logs.store');
+    });
+
+    Route::get('/attendance/corrections', [AttendanceCorrectionController::class, 'index'])->name('attendance.corrections.index');
+    Route::post('/attendance/corrections/{correction}/approve', [AttendanceCorrectionController::class, 'approve'])->name('attendance.corrections.approve');
+    Route::post('/attendance/corrections/{correction}/reject', [AttendanceCorrectionController::class, 'reject'])->name('attendance.corrections.reject');
+
+    Route::get('/attendance/setup', [AttendanceSetupController::class, 'index'])->name('attendance.setup');
+    Route::post('/attendance/setup/shifts', [AttendanceSetupController::class, 'storeShift'])->name('attendance.shifts.store');
+    Route::patch('/attendance/setup/shifts/{shift}', [AttendanceSetupController::class, 'updateShift'])->name('attendance.shifts.update');
+    Route::delete('/attendance/setup/shifts/{shift}', [AttendanceSetupController::class, 'destroyShift'])->name('attendance.shifts.destroy');
+    Route::patch('/attendance/setup/people/{user}/shift', [AttendanceSetupController::class, 'assignShift'])->name('attendance.people.shift');
+    Route::post('/attendance/setup/holidays', [AttendanceSetupController::class, 'storeHoliday'])->name('attendance.holidays.store');
+    Route::patch('/attendance/setup/holidays/{holiday}', [AttendanceSetupController::class, 'updateHoliday'])->name('attendance.holidays.update');
+    Route::delete('/attendance/setup/holidays/{holiday}', [AttendanceSetupController::class, 'destroyHoliday'])->name('attendance.holidays.destroy');
+    Route::post('/attendance/setup/leave-types', [AttendanceSetupController::class, 'storeLeaveType'])->name('leave.types.store');
+    Route::patch('/attendance/setup/leave-types/{type}', [AttendanceSetupController::class, 'updateLeaveType'])->name('leave.types.update');
+    Route::delete('/attendance/setup/leave-types/{type}', [AttendanceSetupController::class, 'destroyLeaveType'])->name('leave.types.destroy');
+    Route::put('/attendance/setup/people/{user}/allocations', [AttendanceSetupController::class, 'allocations'])->name('leave.allocations');
+
+    Route::get('/leave', [LeaveController::class, 'index'])->name('leave.index');
+    Route::get('/leave/requests', [LeaveController::class, 'requests'])->name('leave.requests');
+    Route::post('/leave', [LeaveController::class, 'store'])->name('leave.store');
+    Route::patch('/leave/{leave}', [LeaveController::class, 'update'])->name('leave.update');
+    Route::delete('/leave/{leave}', [LeaveController::class, 'destroy'])->name('leave.destroy');
+    Route::post('/leave/{leave}/approve', [LeaveController::class, 'approve'])->name('leave.approve');
+    Route::post('/leave/{leave}/reject', [LeaveController::class, 'reject'])->name('leave.reject');
+    Route::post('/leave/{leave}/cancel', [LeaveController::class, 'cancel'])->name('leave.cancel');
+
     /*
     | Notifications.
     |

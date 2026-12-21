@@ -116,7 +116,29 @@ final class Roles
      */
     private static function admin(): array
     {
-        return Permissions::all();
+        /*
+         | Everything except the duty to check in.
+         |
+         | `attendance.mark` is what makes somebody expected at work: the
+         | nightly close marks everyone who holds it absent when they did not
+         | check in. Admin runs attendance rather than being tracked by it. An
+         | Admin who should check in as well is direct-granted it on their own
+         | account.
+         */
+        return array_values(array_diff(Permissions::all(), ['attendance.mark']));
+    }
+
+    /**
+     * What every working role has: their own attendance and leave.
+     *
+     * @return list<string>
+     */
+    private static function staff(): array
+    {
+        return [
+            ...Permissions::only('attendance', ['mark', 'view']),
+            ...Permissions::only('leave', ['request']),
+        ];
     }
 
     /**
@@ -143,6 +165,7 @@ final class Roles
             ...Permissions::only('projects', ['view']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view']),
+            ...self::staff(),
         ];
     }
 
@@ -177,6 +200,7 @@ final class Roles
             ...Permissions::only('projects', ['view', 'view.all']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view', 'view.all']),
+            ...self::staff(),
         ];
     }
 
@@ -206,6 +230,7 @@ final class Roles
             ...Permissions::only('social', ['links.record']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view']),
+            ...self::staff(),
         ];
     }
 
@@ -241,6 +266,7 @@ final class Roles
             ...Permissions::only('social', ['links.view.all']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view']),
+            ...self::staff(),
         ];
     }
 
@@ -268,6 +294,7 @@ final class Roles
             ...Permissions::only('comments', ['create']),
             // Their own figures, like every other role.
             ...Permissions::only('reports', ['view']),
+            ...self::staff(),
         ];
     }
 
@@ -292,6 +319,7 @@ final class Roles
             ...Permissions::only('targets', ['view']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view']),
+            ...self::staff(),
         ];
     }
 
@@ -316,6 +344,7 @@ final class Roles
             ...Permissions::only('targets', ['view', 'view.all', 'manage']),
             ...Permissions::only('comments', ['create']),
             ...Permissions::only('reports', ['view', 'view.all']),
+            ...self::staff(),
         ];
     }
 }

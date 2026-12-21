@@ -63,6 +63,7 @@ class User extends Authenticatable
         'phone',
         'job_title',
         'team',
+        'shift_id',
         'avatar_path',
         'bio',
         'is_active',
@@ -207,6 +208,18 @@ class User extends Authenticatable
         );
 
         return implode('', $letters) ?: '?';
+    }
+
+    /** @return \Illuminate\Database\Eloquent\Relations\BelongsTo<Shift, $this> */
+    public function shift(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
+    /** @return \Illuminate\Database\Eloquent\Relations\HasMany<AttendanceDay, $this> */
+    public function attendanceDays(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(AttendanceDay::class);
     }
 
     /**

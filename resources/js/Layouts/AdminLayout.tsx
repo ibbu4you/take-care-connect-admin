@@ -1,5 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AttendanceProvider, WorkLogBanner } from '@/Components/attendance/AttendanceProvider';
 import { CommandPalette } from '@/Components/layout/CommandPalette';
 import { Sidebar } from '@/Components/layout/Sidebar';
 import { Topbar } from '@/Components/layout/Topbar';
@@ -104,6 +105,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
     return (
         <TopbarSlotContext.Provider value={slots}>
+        <AttendanceProvider>
         <div className="min-h-screen bg-app">
             <a href="#main" className="skip-link">
                 Skip to content
@@ -130,12 +132,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                   | rather than a spacious one.
                 */}
                 <main id="main" className="mx-auto w-full max-w-[120rem] px-4 py-6 lg:px-8 lg:py-6">
+                    <WorkLogBanner />
                     {children}
                 </main>
             </div>
 
             <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
         </div>
+        </AttendanceProvider>
         </TopbarSlotContext.Provider>
     );
 }

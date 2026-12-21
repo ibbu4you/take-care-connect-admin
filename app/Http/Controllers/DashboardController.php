@@ -96,7 +96,7 @@ class DashboardController extends Controller
      */
     private function attention(User $user, array $panels): array
     {
-        $items = [];
+        $items = $this->attendanceAttention($user);
 
         if ($panels['interviews']) {
             $stuck = $this->scope(Interview::query(), $user, 'interviews', [
@@ -217,6 +217,76 @@ class DashboardController extends Controller
 
         // Capped so the panel stays a to-do list rather than a second inbox.
         return array_slice($items, 0, 8);
+    }
+
+    /**
+     * Attendance first: an hour waiting to be logged goes stale by the minute,
+     * and a request waiting on an approver holds somebody's plans up.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function attendanceAttention(User $user): array
+    {
+        $items = [];
+        $state = \App\Services\Attendance\Present::state($user);
+
+        if ($state !== null && $state['status'] === 'out'
+            && \App\Services\Attendance\LeaveDays::isWorkingDay($user, today())
+            && ! \App\Models\LeaveRequest::query()->approved()->where('user_id', $user->id)
+                ->overlapping(today()->toDateString(), today()->toDateString())->where('half_day', 'none')->exists()) {
+            $items[] = [
+                'kind' => 'attendance',
+                'title' => 'You have not checked in today',
+                'detail' => 'Check in from the button at the top of any page',
+                'tone' => 'warning',
+                'url' => '/attendance',
+                'code' => 'check-in',
+            ];
+        }
+
+        if ($state !== null && $state['status'] === 'in' && $state['missing'] !== []) {
+            $count = count($state['missing']);
+            $items[] = [
+                'kind' => 'attendance',
+                'title' => $count === 1 ? 'One hour to log' : "{$count} hours to log",
+                'detail' => 'Say what you did, from where you are',
+                'tone' => $count > 1 ? 'danger' : 'warning',
+                'url' => '/attendance',
+                'code' => 'worklog',
+            ];
+        }
+
+        if ($user->can('leave.approve')) {
+            $pending = \App\Models\LeaveRequest::query()->where('status', 'pending')->where('user_id', '!=', $user->id)->count();
+
+            if ($pending > 0) {
+                $items[] = [
+                    'kind' => 'leave',
+                    'title' => $pending === 1 ? 'A leave request is waiting' : "{$pending} leave requests are waiting",
+                    'detail' => 'Approve or reject',
+                    'tone' => 'warning',
+                    'url' => '/leave/requests',
+                    'code' => 'leave-requests',
+                ];
+            }
+        }
+
+        if ($user->can('attendance.approve')) {
+            $pending = \App\Models\AttendanceCorrection::query()->where('status', 'pending')->where('user_id', '!=', $user->id)->count();
+
+            if ($pending > 0) {
+                $items[] = [
+                    'kind' => 'attendance',
+                    'title' => $pending === 1 ? 'A correction request is waiting' : "{$pending} correction requests are waiting",
+                    'detail' => 'Forgotten check-ins and check-outs',
+                    'tone' => 'warning',
+                    'url' => '/attendance/corrections',
+                    'code' => 'corrections',
+                ];
+            }
+        }
+
+        return $items;
     }
 
     /**

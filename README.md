@@ -34,6 +34,12 @@ and no version of any package has to be kept in lockstep with it.
 | **Sales Executive** | Their own leads and deals: calls, meetings, proposals, closing. |
 | **Sales Manager** | The whole sales team: every deal, discount approvals, targets, handing out leads. |
 
+Every role except Admin also **checks in and out** and writes an **hourly work
+log**, each stamped with the location it was written from, and applies for
+leave. Admin sees everybody's day live, approves leave and corrections, and can
+create, edit or delete any day or log — every change goes into the audit log.
+See [Attendance](#attendance) below.
+
 ## The SOP this models
 
 ```
@@ -499,6 +505,39 @@ form treated it as optional. Every test passed a value.
 | `php artisan tcc:password EMAIL` | reset a password and end that account's sessions |
 | `php artisan tcc:two-factor-reset EMAIL` | clear a two-factor enrolment |
 | `php artisan tcc:reminders --dry-run` | see what the morning digest would send |
+| `php artisan tcc:attendance-reminders` | send the "log your last hour" reminders that are due (the scheduler runs it every minute) |
+| `php artisan tcc:attendance-close --date=YYYY-MM-DD` | close a day: check out anybody still in, mark absences (the scheduler runs it at 23:50) |
 
 Deployment is [docs/DEPLOY.md](docs/DEPLOY.md). `bash scripts/deploy.sh` runs
 the server-side half and refuses to start against a half-configured install.
+
+## Attendance
+
+| Who | What |
+|---|---|
+| Everyone but Admin | Check in from the chip in the top bar, write what they did every hour, check out. Each check-in, log and check-out stores the GPS position, its accuracy and (a moment later) the street address. |
+| Admin | **Team today** (live board), **Register** (month grid, CSV export), **Work logs** (searchable feed), each person's month with full create / edit / delete, **Leave requests**, **Corrections**, and **Attendance setup** (shifts and week-offs, holidays, leave types, per-person shift and leave balance). |
+
+How the hourly log works:
+
+- The hours run from the check-in: in at 09:07 means 09:07–10:07, 10:07–11:07…
+  The interval is a setting (*Settings → Attendance*), snapshotted on each day.
+- When an hour ends the person gets a bell notification, and — while the app is
+  open in a tab — a system popup and a chime. There is no Web Push: a closed
+  browser hears nothing until it is opened again.
+- A missed hour can be filled in later; written more than the late-log window
+  after it ended (15 min by default), it is flagged **late**.
+- After three missed hours in one day (a setting), Admin is told once.
+- Checking out asks for the last part-hour when it is five minutes or more.
+- At 23:50 anybody still checked in is checked out at their shift end (or their
+  last log, if later) and told to send a correction; everybody who did not
+  check in is marked absent, on leave, holiday or week-off.
+
+Status: *present* or *late* for a full day, *half day* below the shift's full-day
+minutes, *absent* below its half-day minutes. Admin can override a status; an
+overridden day is never recalculated.
+
+Addresses come from OpenStreetMap Nominatim, after the response so check-in is
+never slowed. Set `GEOCODER_CONTACT` in `.env` to an address Nominatim can reach
+you at (its usage policy asks for one), or `GEOCODER_DRIVER=none` to store
+coordinates only. Browsers only share location over HTTPS (or on localhost).

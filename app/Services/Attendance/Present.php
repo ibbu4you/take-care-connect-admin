@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Services\Attendance;
+
+use App\Models\AttendanceDay;
+use App\Models\User;
+use App\Models\WorkLog;
+use App\Support\Settings;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Attendance records as the pages receive them.
+ *
+ * One shape for a day, a log and a position wherever they appear — the
+ * employee's own page, the live board and Admin's month view all read the same
+ * keys, so one React component can draw a location everywhere.
+ */
+final class Present
+{
+    public const STATUS_LABELS = [
+        'present' => 'Present',
+        'late' => 'Late',
+        'half_day' => 'Half day',
+        'absent' => 'Absent',
+        'on_leave' => 'On leave',
+        'holiday' => 'Holiday',
+        'week_off' => 'Week off',
+    ];
+
+    public const STATUS_CODES = [
+        'present' => 'P',
+        'late' => 'L',
+        'half_day' => 'HD',
+        'absent' => 'A',
+        'on_leave' => 'LV',
+        'holiday' => 'H',
+        'week_off' => 'WO',
+    ];
+
+    /**
+     * @return array{lat: float, lng: float, accuracy: int|null, address: string|null, approximate: bool, ip: string|null, device: string|null}|null
+     */
+    public static function location(Model $record, string $prefix = ''): ?array
+    {
+        $lat = $record->getAttribute("{$prefix}lat");
+        $lng = $record->getAttribute("{$prefix}lng");
+
+        if ($lat === null || $lng === null) {
+            return null;
+        }
+
+        $accuracy = $record->getAttribute("{$prefix}accuracy");
+
+        return [
+            'lat' => (float) $lat,
+            'lng' => (float) $lng,
+            'accuracy' => $accuracy !== null ? (int) $accuracy : null,
+            'address' => $record->getAttribute("{$prefix}address"),
+            'approximate' => $accuracy !== null && (int) $accuracy > Settings::int('attendance.low_accuracy_meters'),
+            'ip' => $record->getAttribute("{$prefix}ip"),
+            'device' => $record->getAttribute("{$prefix}device"),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function log(WorkLog $log): array
+    {
+        return [
+            'id' => $log->id,
+            'slot' => $log->slot,
+            'period_start' => $log->period_start?->toIso8601String(),
+            'period_end' => $log->period_end?->toIso8601String(),
+            'summary' => $log->summary,
+            'logged_at' => $log->logged_at?->toIso8601String(),
+            'is_late' => $log->is_late,
+            'location' => self::location($log),
+            'edited' => $log->edited_by !== null,
+            'editor' => $log->relationLoaded('editor') ? $log->editor?->name : null,
+        ];
+    }
+
+    /**
+     * @param  bool  $withLogs  include the work logs (they must be loaded)
+     * @return array<string, mixed>
+     */
+    public static function day(AttendanceDay $day, bool $withLogs = false): array
+    {
+        $data = [
+            'id' => $day->id,
+            'date' => $day->date?->toDateString(),
+            'status' => $day->status,
+            'status_label' => self::STATUS_LABELS[$day->status] ?? $day->status,
+            'status_locked' => $day->status_locked,
+            'shift_start' => $day->shift_start ? substr((string) $day->shift_start, 0, 5) : null,
+            'shift_end' => $day->shift_end ? substr((string) $day->shift_end, 0, 5) : null,
+            'check_in_at' => $day->check_in_at?->toIso8601String(),
+            'check_out_at' => $day->check_out_at?->toIso8601String(),
+            'check_in' => self::location($day, 'check_in_'),
+            'check_out' => self::location($day, 'check_out_'),
+            'late_minutes' => $day->late_minutes,
+            'early_leave_minutes' => $day->early_leave_minutes,
+            'worked_minutes' => $day->isOpen()
+                ? max(0, (int) floor((now()->getTimestamp() - $day->check_in_at->getTimestamp()) / 60))
+                : $day->worked_minutes,
+            'overtime_minutes' => $day->overtime_minutes,
+            'auto_closed' => $day->auto_closed,
+            'admin_note' => $day->admin_note,
+            'is_open' => $day->isOpen(),
+            'interval' => WorkLogSlots::interval($day),
+        ];
+
+        if ($withLogs) {
+            $logs = $day->workLogs;
+            $data['logs'] = $logs->map(fn (WorkLog $log) => self::log($log))->values()->all();
+            $data['missing'] = self::missing($day, $logs->pluck('slot')->map(fn ($s) => (int) $s)->all());
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  list<int>  $logged
+     * @return list<array{slot: int, start: string, end: string}>
+     */
+    public static function missing(AttendanceDay $day, array $logged): array
+    {
+        return array_map(function (int $slot) use ($day) {
+            [$start, $end] = WorkLogSlots::period($day, $slot);
+
+            return ['slot' => $slot, 'start' => $start->toIso8601String(), 'end' => $end->toIso8601String()];
+        }, WorkLogSlots::missing($day, now(), $logged));
+    }
+
+    /**
+     * What every page needs to draw the check-in chip and run the reminder.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function state(?User $user): ?array
+    {
+        if ($user === null || ! $user->can('attendance.mark')) {
+            return null;
+        }
+
+        $day = AttendanceDay::query()
+            ->with('workLogs')
+            ->where('user_id', $user->id)
+            ->whereDate('date', today()->toDateString())
+            ->first();
+
+        if ($day === null || $day->check_in_at === null) {
+            return [
+                'status' => 'out',
+                'day' => $day ? self::day($day) : null,
+                'next_log_due_at' => null,
+                'missing' => [],
+                'final' => null,
+            ];
+        }
+
+        $logged = $day->workLogs->pluck('slot')->map(fn ($s) => (int) $s)->all();
+        $final = $day->isOpen() ? WorkLogSlots::finalSlot($day, now()) : null;
+
+        return [
+            'status' => $day->isOpen() ? 'in' : 'done',
+            'day' => self::day($day),
+            'next_log_due_at' => WorkLogSlots::nextDueAt($day, now())?->toIso8601String(),
+            'missing' => self::missing($day, $logged),
+            'final' => $final ? [
+                'slot' => $final['slot'],
+                'start' => $final['start']->toIso8601String(),
+                'minutes' => $final['minutes'],
+                'required' => $final['minutes'] >= WorkLogSlots::FINAL_SLOT_MIN_MINUTES,
+            ] : null,
+        ];
+    }
+}

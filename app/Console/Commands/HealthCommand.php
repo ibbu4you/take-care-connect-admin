@@ -41,6 +41,8 @@ class HealthCommand extends Command
      */
     private const OWNED_TABLES = [
         'activity_log', 'article_assets', 'articles', 'assignments',
+        'attendance_corrections', 'attendance_days', 'holidays',
+        'leave_allocations', 'leave_requests', 'leave_types', 'shifts', 'work_logs',
         'cache', 'cache_locks', 'categories', 'clients',
         'deal_activities', 'deals', 'deliverable_files', 'deliverables',
         'failed_jobs', 'follow_ups', 'interview_assets', 'interviews',

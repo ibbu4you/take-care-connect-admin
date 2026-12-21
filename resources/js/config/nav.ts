@@ -1,5 +1,13 @@
 import {
     BarChart3,
+    CalendarCheck,
+    CalendarX2,
+    ClipboardCheck,
+    Fingerprint,
+    Grid3x3,
+    MapPinned,
+    NotebookPen,
+    SlidersHorizontal,
     Bell,
     Building2,
     CalendarDays,
@@ -53,6 +61,7 @@ export interface NavItem {
 
 export const NAV_SECTIONS = [
     'Overview',
+    'Attendance',
     'Sales',
     'Interviews',
     'Content',
@@ -76,6 +85,68 @@ export const NAV: NavItem[] = [
         icon: Bell,
         section: 'Overview',
         badge: 'notifications',
+    },
+
+    /*
+     | Attendance. The employee's two pages first (the only ones most people
+     | see), then Admin's: the live board, the register, the log feed, the two
+     | approval queues and setup.
+     */
+    {
+        label: 'My attendance',
+        href: '/attendance',
+        icon: Fingerprint,
+        section: 'Attendance',
+        permissions: ['attendance.mark'],
+    },
+    {
+        label: 'My leave',
+        href: '/leave',
+        icon: CalendarX2,
+        section: 'Attendance',
+        permissions: ['leave.request'],
+    },
+    {
+        label: 'Team today',
+        href: '/attendance/today',
+        icon: MapPinned,
+        section: 'Attendance',
+        permissions: ['attendance.view.all'],
+    },
+    {
+        label: 'Register',
+        href: '/attendance/register',
+        icon: Grid3x3,
+        section: 'Attendance',
+        permissions: ['attendance.view.all'],
+    },
+    {
+        label: 'Work logs',
+        href: '/attendance/logs',
+        icon: NotebookPen,
+        section: 'Attendance',
+        permissions: ['attendance.view.all'],
+    },
+    {
+        label: 'Leave requests',
+        href: '/leave/requests',
+        icon: CalendarCheck,
+        section: 'Attendance',
+        permissions: ['leave.approve', 'leave.view.all', 'leave.manage'],
+    },
+    {
+        label: 'Corrections',
+        href: '/attendance/corrections',
+        icon: ClipboardCheck,
+        section: 'Attendance',
+        permissions: ['attendance.approve', 'attendance.manage'],
+    },
+    {
+        label: 'Attendance setup',
+        href: '/attendance/setup',
+        icon: SlidersHorizontal,
+        section: 'Attendance',
+        permissions: ['attendance.setup', 'leave.manage'],
     },
 
     {

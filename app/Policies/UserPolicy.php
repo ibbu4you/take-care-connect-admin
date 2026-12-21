@@ -136,7 +136,9 @@ class UserPolicy
 
         $grants = Role::where('name', $role)->first()?->permissions->pluck('name') ?? collect();
 
-        return $grants->every(fn (string $permission) => $actor->can($permission));
+        return $grants
+            ->reject(fn (string $permission) => in_array($permission, \App\Support\Permissions::SELF_ONLY, true))
+            ->every(fn (string $permission) => $actor->can($permission));
     }
 
     /**
