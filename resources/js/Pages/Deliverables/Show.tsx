@@ -21,6 +21,7 @@ import { useState, type FormEvent } from 'react';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Checkbox } from '@/Components/ui/checkbox';
 import { ConfirmDialog, Dialog } from '@/Components/ui/dialog';
@@ -105,10 +106,12 @@ interface ShowProps {
         publish: boolean;
         assign: boolean;
         recordLink: boolean;
+        delete: boolean;
     };
+    deleteBlocker: string | null;
 }
 
-export default function DeliverableShow({ deliverable, platforms, creatives, can }: ShowProps) {
+export default function DeliverableShow({ deliverable, platforms, creatives, can, deleteBlocker }: ShowProps) {
     const [uploading, setUploading] = useState(false);
     const [rejecting, setRejecting] = useState(false);
     const [publishing, setPublishing] = useState(false);
@@ -158,6 +161,15 @@ export default function DeliverableShow({ deliverable, platforms, creatives, can
                                 Board
                             </Link>
                         </Button>
+
+                        <DeleteButton
+                            url={`/deliverables/${deliverable.id}`}
+                            name={deliverable.code}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete work"
+                            description="The piece leaves the creative board, with its uploaded versions. The deletion is recorded in the audit log."
+                        />
 
                         {can.work && (
                             <Button variant="outline" onClick={() => setUploading(true)}>

@@ -24,6 +24,7 @@ import { Pill, type Tone } from '@/Components/dashboard/parts';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge, StageBadge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Dialog } from '@/Components/ui/dialog';
 import { Field, Input, Select, Textarea } from '@/Components/ui/input';
@@ -94,7 +95,8 @@ interface ShowProps {
     stages: Array<{ value: string; label: string; probability: number }>;
     channels: string[];
     activityTypes: ActivityTypeOption[];
-    can: { update: boolean; move: boolean; close: boolean; propose: boolean };
+    can: { update: boolean; move: boolean; close: boolean; propose: boolean; delete: boolean };
+    deleteBlocker: string | null;
 }
 
 interface ActivityTypeOption {
@@ -103,7 +105,7 @@ interface ActivityTypeOption {
     outcomes: Array<{ value: string; label: string }>;
 }
 
-export default function DealShow({ deal, stages, activityTypes, can }: ShowProps) {
+export default function DealShow({ deal, stages, activityTypes, can, deleteBlocker }: ShowProps) {
     const [closing, setClosing] = useState<'won' | 'lost' | null>(null);
     const closed = deal.outcome !== null;
 
@@ -136,6 +138,15 @@ export default function DealShow({ deal, stages, activityTypes, can }: ShowProps
                                 Pipeline
                             </Link>
                         </Button>
+
+                        <DeleteButton
+                            url={`/deals/${deal.id}`}
+                            name={deal.code}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete deal"
+                            description="Its draft proposals and planned follow-ups are deleted with it. The deletion is recorded in the audit log."
+                        />
 
                         {/* The keyboard's way to move a deal — the board only offers dragging. */}
                         {can.move && !closed && (

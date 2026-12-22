@@ -4,7 +4,9 @@ namespace App\Policies;
 
 use App\Models\Lead;
 use App\Models\User;
+use App\Support\Roles;
 use App\Support\Scope;
+use App\Support\Workflow\LeadStatus;
 
 /**
  * Who may see and work a lead.
@@ -72,13 +74,38 @@ class LeadPolicy
      * "Not a fit" is the answer to that, and it keeps the record — which is the
      * point of writing prospects down in the first place. A converted lead is
      * never deletable: it is the provenance of a live client.
+     *
+     * An Admin may delete any of them; everybody
+     * else only the leads they own — or added and nobody has worked yet. The
+     * permission alone used to be enough, so one salesperson could delete
+     * another's list.
      */
     public function delete(User $actor, Lead $lead): bool
     {
-        if ($lead->status->isFinal()) {
+        if ($lead->status->isFinal() || $lead->converted_client_id !== null) {
             return false;
         }
 
-        return $actor->can('leads.delete');
+        if (! $actor->can('leads.delete') || ! $this->viewAny($actor)) {
+            return false;
+        }
+
+        // Admin only. Seeing every lead is not enough: a Sales Manager sees the
+        // whole team's list to coach it, and could otherwise wipe it in bulk.
+        if ($actor->hasRole(Roles::ADMIN)) {
+            return true;
+        }
+
+        if ($lead->owner_id === $actor->getKey()
+            || ($lead->owner_id === null && $lead->created_by === $actor->getKey())) {
+            return true;
+        }
+
+        // Whoever added it to somebody else's list — a manager's import into
+        // an executive's name — may take it back while nobody has worked it:
+        // still New, never called. That is how a bad import is undone.
+        return $lead->created_by === $actor->getKey()
+            && $lead->status === LeadStatus::New
+            && ($lead->calls_count ?? $lead->calls()->count()) === 0;
     }
 }

@@ -198,6 +198,14 @@ class Deliverable extends Model
         return $this->belongsTo(User::class, 'approved_by');
     }
 
+    /** Why this creative work cannot be deleted, or null when it can. */
+    public function deletionBlocker(): ?string
+    {
+        return $this->stage === DeliverableStage::Published
+            ? 'It has been posted, so the record of what went out is kept.'
+            : null;
+    }
+
     /** @return HasMany<DeliverableFile, $this> */
     public function files(): HasMany
     {

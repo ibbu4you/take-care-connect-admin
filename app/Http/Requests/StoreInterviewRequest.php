@@ -71,6 +71,10 @@ class StoreInterviewRequest extends FormRequest
             // runs interviews and can still sign in.
             'anchor_id' => ['required', 'integer', ActiveMember::anchor()],
 
+            // Optional: who will write the article. Chosen now so they know it
+            // is coming; left blank, the anchor picks a writer at handover.
+            'content_owner_id' => ['nullable', 'integer', ActiveMember::content()],
+
             // A new booking is in the future; the past is for marking conducted.
             'scheduled_at' => ['required', 'date', 'after:now'],
             'duration_minutes' => ['nullable', 'integer', 'min:5', 'max:600'],
@@ -149,7 +153,7 @@ class StoreInterviewRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'anchor_id.required' => 'Choose the anchor who will run this interview.',
+            'anchor_id.required' => 'Choose who will take this interview.',
             'scheduled_at.required' => 'Set a date and time.',
             'scheduled_at.after' => 'A new interview has to be in the future.',
         ];

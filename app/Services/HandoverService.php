@@ -45,6 +45,7 @@ class HandoverService
         User $by,
         ?User $writer = null,
         ?string $note = null,
+        bool $toQueue = false,
     ): Article {
         $missing = $interview->missingForHandover();
 
@@ -61,7 +62,34 @@ class HandoverService
             ]);
         }
 
-        return DB::transaction(function () use ($interview, $by, $writer, $note): Article {
+        /*
+         | A writer chosen when the interview was booked.
+         |
+         | Handing over without picking one keeps that person rather than
+         | dropping the work into the shared queue — they were told it was
+         | coming to them. Not assigned a second time: the booking already
+         | recorded it.
+         */
+        $alreadyAssigned = false;
+        // Somebody told "you will write this up" who is now not getting it.
+        $displaced = null;
+
+        if ($toQueue) {
+            // Sent to the shared queue on purpose — the booked writer is away,
+            // say. The booking no longer decides it.
+            $writer = null;
+            $booked = $interview->content_owner_id !== null ? User::find($interview->content_owner_id) : null;
+            $displaced = $booked?->is_active ? $booked : null;
+        } elseif ($interview->content_owner_id !== null && ($writer === null || $writer->is($interview->contentOwner))) {
+            $owner = User::find($interview->content_owner_id);
+
+            if ($owner !== null && $owner->is_active) {
+                $writer = $owner;
+                $alreadyAssigned = true;
+            }
+        }
+
+        return DB::transaction(function () use ($interview, $by, $writer, $note, $alreadyAssigned, $toQueue, $displaced): Article {
             // Once only. "Already handed over" is not a no-op here, as it is
             // for an ordinary stage move: going through again would create a
             // second article for the same interview.
@@ -78,13 +106,26 @@ class HandoverService
 
             $interview->forceFill([
                 'handed_over_at' => now(),
-                'content_owner_id' => $writer?->getKey() ?? $interview->content_owner_id,
+                'content_owner_id' => $writer?->getKey() ?? ($toQueue ? null : $interview->content_owner_id),
             ])->save();
 
             $article = $this->createArticle($interview, $by, $writer);
 
+            if ($displaced !== null) {
+                Notifier::send(
+                    [$displaced],
+                    'assigned',
+                    "{$interview->code} went to the shared content queue",
+                    'You no longer need to write it up — anyone in content can pick it up.',
+                    null,
+                    $by,
+                );
+            }
+
             if ($writer !== null) {
-                $this->assign($interview, $writer, $by, 'content', $note);
+                if (! $alreadyAssigned) {
+                    $this->assign($interview, $writer, $by, 'content', $note);
+                }
 
                 Notifier::send(
                     [$writer],

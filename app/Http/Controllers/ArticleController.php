@@ -4,19 +4,24 @@ namespace App\Http\Controllers;
 
 use App\Models\Article;
 use App\Models\Category;
+use App\Models\Interview;
+use App\Models\StageEvent;
 use App\Models\User;
 use App\Rules\ActiveMember;
 use App\Rules\PublicUrl;
+use App\Services\CodeGenerator;
 use App\Services\StageMachine;
 use App\Support\ArticleReview;
 use App\Support\Notifier;
 use App\Support\Roles;
 use App\Support\Scope;
+use App\Support\Settings;
 use App\Support\Workflow\ArticleStage;
 use App\Support\Workflow\InterviewStage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -53,7 +58,9 @@ class ArticleController extends Controller
             ->orderByRaw('due_on IS NULL')
             ->orderBy('due_on')
             ->paginate(20)
-            ->withQueryString()
+            // Not withQueryString(): "?new=1" (open the New article dialog)
+            // would ride along on every page link and reopen it each time.
+            ->appends(Arr::except($request->query(), ['new', 'page']))
             ->through(fn (Article $article) => $this->row($article));
 
         return Inertia::render('Articles/Index', [
@@ -62,6 +69,11 @@ class ArticleController extends Controller
             'stages' => ArticleStage::options(),
             'writers' => $this->writerOptions(),
             'counts' => $this->counts($request->user()),
+            'categories' => Category::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(['id', 'name']),
+            'can' => [
+                'create' => $request->user()->can('create', Article::class),
+                'assign' => $request->user()->can('articles.assign'),
+            ],
         ]);
     }
 
@@ -93,7 +105,84 @@ class ArticleController extends Controller
             'awaitingReview' => $articles->where('stage', ArticleStage::InternalReview->value)->values(),
             'approved' => $articles->where('stage', ArticleStage::Approved->value)->values(),
             'unassigned' => $articles->whereNull('writer')->values(),
+            'canCreate' => $user->can('create', Article::class),
         ]);
+    }
+
+    /**
+     * Start an article that did not come from an interview.
+     *
+     * The content team write pieces of their own too. It starts at "assigned"
+     * with the writer set — the person creating it unless they hand it to a
+     * colleague — and follows the same stages as any other.
+     */
+    public function store(Request $request): RedirectResponse
+    {
+        $this->authorize('create', Article::class);
+
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'target_type' => ['required', Rule::in(['post', 'business'])],
+            'category_id' => ['nullable', 'integer', Rule::exists('categories', 'id')],
+            'city' => ['nullable', 'string', 'max:255'],
+            'due_on' => ['nullable', 'date', 'after_or_equal:today'],
+            'writer_id' => ['nullable', 'integer', ActiveMember::content()],
+        ], [
+            'title.required' => 'Give it a working title.',
+            'due_on.after_or_equal' => 'The deadline cannot be in the past.',
+        ]);
+
+        // Handing it to somebody else needs `articles.assign`; without it, it is yours.
+        $writerId = isset($validated['writer_id']) && $user->can('articles.assign')
+            ? (int) $validated['writer_id']
+            : $user->id;
+
+        $article = DB::transaction(function () use ($validated, $writerId, $user) {
+            $article = Article::create([
+                'code' => app(CodeGenerator::class)->next('ART'),
+                'title' => $validated['title'],
+                'target_type' => $validated['target_type'],
+                'category_id' => $validated['category_id'] ?? null,
+                'city' => $validated['city'] ?? null,
+                'writer_id' => $writerId,
+                'stage' => ArticleStage::Assigned,
+                'stage_entered_at' => now(),
+                'priority' => 'normal',
+                'due_on' => $validated['due_on']
+                    ?? now()->addDays(Settings::int('articles.turnaround_days'))->startOfDay(),
+            ]);
+
+            $this->stages->recordCreation($article, $user, 'Started by '.$user->name);
+
+            return $article;
+        });
+
+        if ($writerId !== $user->id) {
+            Notifier::send(
+                [User::find($writerId)],
+                'assigned',
+                "{$article->code} is yours to write",
+                $article->title,
+                "/articles/{$article->id}",
+                $user,
+            );
+        }
+
+        return redirect()
+            ->route('articles.edit', $article)
+            ->with('success', "{$article->code} started. Upload the draft when it is ready.");
+    }
+
+    /** Back to drafting from approved, before it goes live. */
+    public function reopen(Request $request, Article $article): RedirectResponse
+    {
+        $this->authorize('reopen', $article);
+
+        $this->stages->transition($article, ArticleStage::Drafting, $request->user(), 'Reopened for changes');
+
+        return back()->with('success', 'Back to drafting.');
     }
 
     /** The editor. One page for reading and writing — see the note on QaCard. */
@@ -195,10 +284,70 @@ class ArticleController extends Controller
                 'review' => $request->user()->can('review', $article),
                 'approve' => $request->user()->can('approve', $article),
                 'publish' => $request->user()->can('publish', $article),
+                'reopen' => $request->user()->can('reopen', $article),
                 'assign' => $request->user()->can('assign', $article),
+                'take' => $request->user()->can('assign', $article)
+                    && $request->user()->hasAnyRole([Roles::CONTENT, Roles::ADMIN])
+                    && $article->writer_id !== $request->user()->id,
                 'upload' => $request->user()->can('uploadAssets', $article),
+                'delete' => $request->user()->can('delete', $article),
             ],
+            'deleteBlocker' => $request->user()->can('articles.delete') ? $article->deletionBlocker() : null,
         ]);
+    }
+
+    /**
+     * Delete an article that has not been published. Its interview goes back
+     * to "conducted", so the handover can be done again.
+     */
+    public function destroy(Request $request, Article $article): RedirectResponse
+    {
+        $this->authorize('delete', $article);
+
+        $title = $article->title ?: $article->code;
+        $user = $request->user();
+
+        DB::transaction(function () use ($article, $user) {
+            $interview = $article->interview_id ? Interview::find($article->interview_id) : null;
+
+            // Free the one-article-per-interview slot. The soft-deleted row
+            // would otherwise hold it for ever and the handover could never be
+            // done again. The link is kept in the audit entry instead.
+            $article->forceFill(['interview_id' => null])->saveQuietly();
+            $article->delete();
+
+            activity()
+                ->performedOn($article)
+                ->causedBy($user)
+                ->withProperties(['code' => $article->code, 'interview' => $interview?->code])
+                ->log('article deleted');
+
+            // Its interview goes back to "conducted", where the handover button
+            // is. Left at "handed over" it would point at an article that is gone.
+            if ($interview && in_array($interview->stage, [InterviewStage::HandedOver, InterviewStage::InContent], true)) {
+                $from = $interview->stage;
+
+                // The handover is undone too, or reports would count it as both
+                // handed over and waiting for handover.
+                $interview->forceFill([
+                    'stage' => InterviewStage::Conducted,
+                    'stage_entered_at' => now(),
+                    'handed_over_at' => null,
+                ])->save();
+
+                StageEvent::create([
+                    'subject_type' => $interview->getMorphClass(),
+                    'subject_id' => $interview->id,
+                    'from_stage' => $from->value,
+                    'to_stage' => InterviewStage::Conducted->value,
+                    'changed_by' => $user->id,
+                    'note' => "Article {$article->code} deleted — ready to hand over again.",
+                    'changed_at' => now(),
+                ]);
+            }
+        });
+
+        return redirect()->route('articles.index')->with('success', "{$title} removed.");
     }
 
     public function update(Request $request, Article $article): RedirectResponse
@@ -274,16 +423,22 @@ class ArticleController extends Controller
             $this->stages->transition($article, ArticleStage::InternalReview, $request->user());
         });
 
-        Notifier::toPermission(
-            'articles.approve',
-            'review',
-            "{$article->code} is ready to review",
-            $article->title,
-            "/articles/{$article->id}",
-            $request->user(),
-        );
+        // A writer who can approve their own piece is about to; pinging the
+        // whole desk for it is noise. Somebody who cannot still reaches them.
+        if (! $request->user()->can('approve', $article->fresh())) {
+            Notifier::toPermission(
+                'articles.approve',
+                'review',
+                "{$article->code} is ready to review",
+                $article->title,
+                "/articles/{$article->id}",
+                $request->user(),
+            );
+        }
 
-        return back()->with('success', 'Sent for review.');
+        return back()->with('success', $request->user()->can('approve', $article->fresh())
+            ? 'Sent for review. Approve it when you are happy with it.'
+            : 'Sent for review.');
     }
 
     public function approve(Request $request, Article $article): RedirectResponse
@@ -415,6 +570,9 @@ class ArticleController extends Controller
             'writer_id' => ['required', 'integer', ActiveMember::content()],
         ]);
 
+        $previous = $article->writer;
+        $to = User::findOrFail($validated['writer_id']);
+
         DB::transaction(function () use ($article, $validated) {
             $article->update(['writer_id' => $validated['writer_id']]);
 
@@ -423,7 +581,14 @@ class ArticleController extends Controller
             $article->interview?->update(['content_owner_id' => $validated['writer_id']]);
         });
 
-        return back()->with('success', 'Assigned.');
+        if ($previous === null || $previous->isNot($to)) {
+            // Notifier leaves out whoever did it, so taking one yourself tells
+            // only the writer who had it.
+            Notifier::send([$to], 'assigned', "{$article->code} is yours to write", $article->title, "/articles/{$article->id}", $request->user());
+            Notifier::send([$previous], 'assigned', "{$article->code} moved to {$to->name}", $article->title, "/articles/{$article->id}", $request->user());
+        }
+
+        return back()->with('success', $to->is($request->user()) ? 'It is yours now.' : 'Assigned.');
     }
 
     /**

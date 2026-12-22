@@ -3,6 +3,7 @@ import {
     ArrowLeft,
     ArrowRight,
     Building2,
+    CalendarPlus,
     Globe,
     Mail,
     MapPin,
@@ -76,7 +77,7 @@ interface ShowProps {
     };
     statuses: Option[];
     outcomes: Outcome[];
-    can: { update: boolean; convert: boolean; delete: boolean };
+    can: { update: boolean; convert: boolean; delete: boolean; book_interview: boolean; open_deal: boolean };
 }
 
 interface Outcome {
@@ -118,6 +119,15 @@ export default function LeadShow({ lead, statuses, outcomes, can }: ShowProps) {
                                 <Link href={`/leads/${lead.id}/edit`}>
                                     <Pencil />
                                     Edit
+                                </Link>
+                            </Button>
+                        )}
+
+                        {can.book_interview && lead.converted_client && (
+                            <Button asChild variant="outline">
+                                <Link href={`/interviews/create?client=${lead.converted_client.id}&lead=${lead.id}`}>
+                                    <CalendarPlus />
+                                    Book interview
                                 </Link>
                             </Button>
                         )}
@@ -297,7 +307,13 @@ export default function LeadShow({ lead, statuses, outcomes, can }: ShowProps) {
                 </div>
             </div>
 
-            <ConvertDialog open={converting} onClose={() => setConverting(false)} lead={lead} />
+            <ConvertDialog
+                open={converting}
+                onClose={() => setConverting(false)}
+                lead={lead}
+                canBookInterview={can.book_interview}
+                canOpenDeal={can.open_deal}
+            />
 
             <ConfirmDialog
                 open={confirmDelete}
@@ -684,33 +700,54 @@ function ConvertDialog({
     open,
     onClose,
     lead,
+    canBookInterview,
+    canOpenDeal,
 }: {
     open: boolean;
     onClose: () => void;
     lead: ShowProps['lead'];
+    canBookInterview: boolean;
+    canOpenDeal: boolean;
 }) {
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, processing, errors, transform } = useForm({
         deal_title: '',
         deal_value: lead.estimated_value != null ? String(lead.estimated_value) : '',
     });
+
+    // "then: interview" sends them on to the booking form, filled in.
+    function convert(then: 'interview' | null) {
+        transform((values) => ({ ...values, then }));
+        post(`/leads/${lead.id}/convert`, { onSuccess: onClose });
+    }
 
     return (
         <Dialog
             open={open}
             onClose={onClose}
             title={`Convert ${lead.name} to a client`}
-            description="Creates the client record. The lead stays as it is, so you keep the record of how they were found."
+            description={
+                canBookInterview
+                    ? 'Creates the client record, then — if you choose — takes you straight to booking their interview with their details filled in.'
+                    : 'Creates the client record. The lead stays as it is, so you keep the record of how they were found.'
+            }
             footer={
                 <>
                     <Button variant="outline" onClick={onClose}>
                         Cancel
                     </Button>
                     <Button
+                        variant={canBookInterview ? 'outline' : 'primary'}
                         loading={processing}
-                        onClick={() => post(`/leads/${lead.id}/convert`, { onSuccess: onClose })}
+                        onClick={() => convert(null)}
                     >
                         Convert
                     </Button>
+                    {canBookInterview && (
+                        <Button loading={processing} onClick={() => convert('interview')}>
+                            <CalendarPlus />
+                            Convert & book interview
+                        </Button>
+                    )}
                 </>
             }
         >
@@ -720,30 +757,34 @@ function ConvertDialog({
                     quiet in week one.
                 </p>
 
-                <Field
-                    label="Open a deal at the same time?"
-                    htmlFor="deal_title"
-                    error={errors.deal_title}
-                    hint="Optional. Leave blank to convert without one."
-                >
-                    <Input
-                        id="deal_title"
-                        value={data.deal_title}
-                        onChange={(event) => setData('deal_title', event.target.value)}
-                        placeholder="Three-interview feature package"
-                    />
-                </Field>
-
-                {data.deal_title.trim() !== '' && (
-                    <Field label="Expected value" htmlFor="deal_value" error={errors.deal_value} hint="In rupees.">
+                {canOpenDeal && (
+                    <>
+                        <Field
+                        label="Open a deal at the same time?"
+                        htmlFor="deal_title"
+                        error={errors.deal_title}
+                        hint="Optional. Leave blank to convert without one."
+                    >
                         <Input
-                            id="deal_value"
-                            type="number"
-                            min={0}
-                            value={data.deal_value}
-                            onChange={(event) => setData('deal_value', event.target.value)}
+                            id="deal_title"
+                            value={data.deal_title}
+                            onChange={(event) => setData('deal_title', event.target.value)}
+                            placeholder="Three-interview feature package"
                         />
-                    </Field>
+                        </Field>
+
+                        {data.deal_title.trim() !== '' && (
+                        <Field label="Expected value" htmlFor="deal_value" error={errors.deal_value} hint="In rupees.">
+                            <Input
+                                id="deal_value"
+                                type="number"
+                                min={0}
+                                value={data.deal_value}
+                                onChange={(event) => setData('deal_value', event.target.value)}
+                            />
+                        </Field>
+                    )}
+                    </>
                 )}
             </div>
         </Dialog>

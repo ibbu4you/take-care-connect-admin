@@ -33,6 +33,7 @@ interface QueueProps {
     awaitingReview: ArticleRow[];
     approved: ArticleRow[];
     unassigned: ArticleRow[];
+    canCreate: boolean;
 }
 
 /**
@@ -43,7 +44,7 @@ interface QueueProps {
  * between "I need to write this" and "somebody is waiting on me to read it",
  * which are the only two states that actually move work along.
  */
-export default function ArticleQueue({ mine, awaitingReview, approved, unassigned }: QueueProps) {
+export default function ArticleQueue({ mine, awaitingReview, approved, unassigned, canCreate }: QueueProps) {
     return (
         <div className="space-y-6">
             <Head title="Article queue" />
@@ -52,9 +53,16 @@ export default function ArticleQueue({ mine, awaitingReview, approved, unassigne
                 title="Article queue"
                 subtitle="Everything the content team has in hand, grouped by who has to act next."
                 actions={
-                    <Button asChild variant="outline">
-                        <Link href="/articles">All articles</Link>
-                    </Button>
+                    <>
+                        <Button asChild variant="outline">
+                            <Link href="/articles">All articles</Link>
+                        </Button>
+                        {canCreate && (
+                            <Button asChild>
+                                <Link href="/articles?new=1">New article</Link>
+                            </Button>
+                        )}
+                    </>
                 }
             />
 

@@ -2,6 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AttendanceProvider, WorkLogBanner } from '@/Components/attendance/AttendanceProvider';
 import { CommandPalette } from '@/Components/layout/CommandPalette';
+import { NotificationWatcher } from '@/Components/layout/NotificationWatcher';
 import { Sidebar } from '@/Components/layout/Sidebar';
 import { Topbar } from '@/Components/layout/Topbar';
 import { TopbarSlotContext } from '@/Components/layout/TopbarSlot';
@@ -138,6 +139,8 @@ export function AdminLayout({ children }: { children: ReactNode }) {
             </div>
 
             <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+
+            <NotificationWatcher />
         </div>
         </AttendanceProvider>
         </TopbarSlotContext.Provider>

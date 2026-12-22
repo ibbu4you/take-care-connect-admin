@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 /**
  * A client account.
@@ -78,5 +79,36 @@ class Client extends Model
     public function interviews(): HasMany
     {
         return $this->hasMany(Interview::class);
+    }
+
+    /** @return HasMany<Deal, $this> */
+    public function deals(): HasMany
+    {
+        return $this->hasMany(Deal::class);
+    }
+
+    /**
+     * Why this client cannot be deleted, or null when it can.
+     *
+     * Interviews, projects and deals are the record of work done and money
+     * agreed. Deleting the client would leave all of them pointing at nobody,
+     * so a client with any of them stays — "dormant" is the way to put it
+     * aside. Uses the loaded counts when the list already asked for them.
+     */
+    public function deletionBlocker(): ?string
+    {
+        $counts = array_filter([
+            'interview' => $this->interviews_count ?? $this->interviews()->count(),
+            'project' => $this->projects_count ?? $this->projects()->count(),
+            'deal' => $this->deals_count ?? $this->deals()->count(),
+        ]);
+
+        if ($counts === []) {
+            return null;
+        }
+
+        $parts = collect($counts)->map(fn (int $n, string $word) => $n.' '.Str::plural($word, $n))->join(', ', ' and ');
+
+        return "It has {$parts}. Delete those first — or, to keep the history, edit the client and set its status to Dormant or Archived.";
     }
 }

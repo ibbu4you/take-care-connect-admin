@@ -139,6 +139,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
             ->name('interviews.store');
 
         Route::get('/interviews/{interview}', [InterviewController::class, 'show'])->name('interviews.show');
+        Route::delete('/interviews/{interview}', [InterviewController::class, 'destroy'])
+            ->middleware('permission:interviews.delete')
+            ->name('interviews.destroy');
         Route::post('/interviews/{interview}/messages/{message}', [InterviewMessageController::class, 'store'])
             ->whereIn('message', InterviewMessageController::MESSAGES)
             ->name('interviews.messages');
@@ -174,13 +177,20 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
         Route::get('/articles', [ArticleController::class, 'index'])->name('articles.index');
         Route::get('/articles/queue', [ArticleController::class, 'queue'])->name('articles.queue');
 
+        Route::post('/articles', [ArticleController::class, 'store'])
+            ->middleware('permission:articles.create')
+            ->name('articles.store');
         Route::get('/articles/{article}', [ArticleController::class, 'edit'])->name('articles.edit');
         Route::patch('/articles/{article}', [ArticleController::class, 'update'])->name('articles.update');
+        Route::delete('/articles/{article}', [ArticleController::class, 'destroy'])
+            ->middleware('permission:articles.delete')
+            ->name('articles.destroy');
 
         Route::post('/articles/{article}/submit', [ArticleController::class, 'submit'])->name('articles.submit');
         Route::post('/articles/{article}/approve', [ArticleController::class, 'approve'])->name('articles.approve');
         Route::post('/articles/{article}/revisions', [ArticleController::class, 'requestRevisions'])->name('articles.revisions');
         Route::post('/articles/{article}/publish', [ArticleController::class, 'publish'])->name('articles.publish');
+        Route::post('/articles/{article}/reopen', [ArticleController::class, 'reopen'])->name('articles.reopen');
         Route::post('/articles/{article}/assign', [ArticleController::class, 'assign'])->name('articles.assign');
 
         // The publish-ready bundle: sanitised body, SEO fields, FAQ block and
@@ -216,6 +226,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
 
         Route::get('/deliverables/{deliverable}', [DeliverableController::class, 'show'])->name('deliverables.show');
         Route::patch('/deliverables/{deliverable}', [DeliverableController::class, 'update'])->name('deliverables.update');
+        Route::delete('/deliverables/{deliverable}', [DeliverableController::class, 'destroy'])
+            ->middleware('permission:deliverables.delete')
+            ->name('deliverables.destroy');
 
         Route::post('/deliverables/{deliverable}/submit', [DeliverableController::class, 'submit'])->name('deliverables.submit');
         Route::post('/deliverables/{deliverable}/approve', [DeliverableController::class, 'approve'])->name('deliverables.approve');
@@ -324,6 +337,7 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
     | already decided by what work they are on.
     */
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/poll', [NotificationController::class, 'poll'])->name('notifications.poll');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
@@ -371,6 +385,10 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
             Route::post('/leads/import', [LeadImportController::class, 'store'])->name('leads.import.store');
         });
 
+        Route::post('/leads/bulk-delete', [LeadController::class, 'bulkDestroy'])
+            ->middleware('permission:leads.delete')
+            ->name('leads.bulk-destroy');
+
         Route::post('/leads', [LeadController::class, 'store'])
             ->middleware('permission:leads.create')
             ->name('leads.store');
@@ -407,6 +425,10 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
             ->middleware('permission:clients.export')
             ->name('clients.export');
 
+        Route::post('/clients/bulk-delete', [ClientController::class, 'bulkDestroy'])
+            ->middleware('permission:clients.delete')
+            ->name('clients.bulk-destroy');
+
         Route::post('/clients', [ClientController::class, 'store'])
             ->middleware('permission:clients.create')
             ->name('clients.store');
@@ -414,6 +436,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
         Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
         Route::get('/clients/{client}/edit', [ClientController::class, 'edit'])->name('clients.edit');
         Route::patch('/clients/{client}', [ClientController::class, 'update'])->name('clients.update');
+        Route::delete('/clients/{client}', [ClientController::class, 'destroy'])
+            ->middleware('permission:clients.delete')
+            ->name('clients.destroy');
     });
 
     /*
@@ -457,6 +482,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
 
         Route::get('/deals/{deal}', [DealController::class, 'show'])->name('deals.show');
         Route::patch('/deals/{deal}', [DealController::class, 'update'])->name('deals.update');
+        Route::delete('/deals/{deal}', [DealController::class, 'destroy'])
+            ->middleware('permission:deals.delete')
+            ->name('deals.destroy');
         Route::post('/deals/{deal}/move', [DealController::class, 'move'])->name('deals.move');
         Route::post('/deals/{deal}/close', [DealController::class, 'close'])->name('deals.close');
         Route::post('/deals/{deal}/notes', [DealController::class, 'addNote'])->name('deals.notes');
@@ -481,6 +509,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
         Route::get('/proposals/{proposal}', [ProposalController::class, 'show'])->name('proposals.show');
         Route::get('/proposals/{proposal}/edit', [ProposalController::class, 'edit'])->name('proposals.edit');
         Route::patch('/proposals/{proposal}', [ProposalController::class, 'update'])->name('proposals.update');
+        Route::delete('/proposals/{proposal}', [ProposalController::class, 'destroy'])
+            ->middleware('permission:proposals.delete')
+            ->name('proposals.destroy');
         Route::get('/proposals/{proposal}/print', [ProposalController::class, 'print'])->name('proposals.print');
         Route::post('/proposals/{proposal}/submit', [ProposalController::class, 'submit'])->name('proposals.submit');
         Route::post('/proposals/{proposal}/approve', [ProposalController::class, 'approve'])->name('proposals.approve');
@@ -551,3 +582,17 @@ Route::get('/p/{proposal}', [ProposalController::class, 'shared'])
     ->name('proposals.shared');
 
 Route::get('/', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'));
+
+/*
+ | Any address nothing else matched.
+ |
+ | Without this an unknown URL 404s before the web middleware runs — no
+ | session, so the error page cannot tell a signed-in person from a stranger
+ | and shows them "Sign in" with no sidebar. Going through a route runs the
+ | middleware first.
+ */
+// Every method, not only GET: Route::fallback() is GET-only, so a POST to an
+// unknown address answered "405 method not allowed" instead of 404.
+Route::any('{fallbackPlaceholder}', fn () => abort(404))
+    ->where('fallbackPlaceholder', '.*')
+    ->fallback();

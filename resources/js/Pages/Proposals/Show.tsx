@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pill, type Tone } from '@/Components/dashboard/parts';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Button } from '@/Components/ui/button';
+import { DeleteButton } from '@/Components/ui/DeleteButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Dialog } from '@/Components/ui/dialog';
 import { Field, Textarea } from '@/Components/ui/input';
@@ -48,7 +49,8 @@ interface ShowProps {
         client: { name: string; contact_person: string | null; phone: string | null } | null;
     };
     threshold: number;
-    can: { edit: boolean; submit: boolean; approve: boolean; send: boolean; respond: boolean };
+    can: { edit: boolean; submit: boolean; approve: boolean; send: boolean; respond: boolean; delete: boolean };
+    deleteBlocker: string | null;
 }
 
 /** The path a proposal takes, drawn so everybody can see where this one is. */
@@ -66,7 +68,7 @@ function stepIndex(status: string): number {
     return 3;
 }
 
-export default function ProposalShow({ proposal, deal, threshold, can }: ShowProps) {
+export default function ProposalShow({ proposal, deal, threshold, can, deleteBlocker }: ShowProps) {
     const { user } = usePermissions();
     const [sendingBack, setSendingBack] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -138,6 +140,15 @@ export default function ProposalShow({ proposal, deal, threshold, can }: ShowPro
                                 Print / PDF
                             </a>
                         </Button>
+
+                        <DeleteButton
+                            url={`/proposals/${proposal.id}`}
+                            name={proposal.code}
+                            canDelete={can.delete}
+                            blocker={deleteBlocker}
+                            label="Delete proposal"
+                            description="The deal stays; only this proposal goes. The deletion is recorded in the audit log."
+                        />
                     </>
                 }
             />

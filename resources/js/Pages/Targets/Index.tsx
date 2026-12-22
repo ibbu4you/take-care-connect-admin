@@ -2,6 +2,7 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { Pencil, Target as TargetIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/Components/layout/PageHeader';
+import { PersonalTargets, type Personal } from '@/Components/targets/PersonalTargets';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Dialog } from '@/Components/ui/dialog';
@@ -34,10 +35,47 @@ interface IndexProps {
     totals: { revenue_target: number; revenue_actual: number };
     commission: number;
     can: { manage: boolean };
+    /** Set for somebody who sees only their own target: they get a page about them. */
+    personal: Personal | null;
 }
 
-export default function TargetsIndex({ period, periodLabel, periods, rows, totals, commission, can }: IndexProps) {
+export default function TargetsIndex({ period, periodLabel, periods, rows, totals, commission, can, personal }: IndexProps) {
     const [editing, setEditing] = useState<Row | null>(null);
+
+    const monthPicker = (
+        <Select
+            value={period}
+            onChange={(event) => router.get('/targets', { period: event.target.value }, { preserveState: true })}
+            className="w-auto min-w-40"
+            aria-label="Choose a month"
+        >
+            {periods.map((option) => (
+                <option key={option.value} value={option.value}>
+                    {option.label}
+                </option>
+            ))}
+        </Select>
+    );
+
+    if (personal) {
+        return (
+            <div className="space-y-6">
+                <Head title="My target" />
+                <PageHeader
+                    title="My target"
+                    subtitle="How your month is going, and the deals that get you over the line."
+                    actions={monthPicker}
+                />
+                <PersonalTargets
+                    row={rows[0] ?? null}
+                    personal={personal}
+                    periodLabel={periodLabel}
+                    isCurrent={period === periods[0]?.value}
+                    commission={commission}
+                />
+            </div>
+        );
+    }
 
     const teamAttainment =
         totals.revenue_target > 0 ? Math.round((totals.revenue_actual / totals.revenue_target) * 100) : null;

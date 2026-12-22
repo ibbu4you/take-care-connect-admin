@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -25,6 +26,23 @@ class NotificationController extends Controller
         return Inertia::render('Notifications/Index', [
             'notifications' => $notifications,
             'unread' => $request->user()->unreadNotifications()->count(),
+        ]);
+    }
+
+    /**
+     * What the bell asks every so often: how many are unread, and the newest.
+     *
+     * Small on purpose — it runs on a timer on every open tab. The page
+     * compares the newest one with the last it saw, and chimes when it is new.
+     */
+    public function poll(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $latest = $user->unreadNotifications()->latest()->first();
+
+        return response()->json([
+            'unread' => $user->unreadNotifications()->count(),
+            'latest' => $latest ? $this->row($latest) : null,
         ]);
     }
 

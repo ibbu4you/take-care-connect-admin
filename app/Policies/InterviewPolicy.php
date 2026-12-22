@@ -60,10 +60,22 @@ class InterviewPolicy
         return $actor->can('interviews.create');
     }
 
-    /** Booking and rescheduling is the relationship manager's job. */
+    /**
+     * Booking and rescheduling is the relationship manager's job.
+     *
+     * Rescheduling moves everybody's diary, so it is for whoever booked the
+     * interview or is taking it — or somebody who oversees every interview and
+     * can move it between people (Admin). The content team see every interview
+     * and book their own, but that does not make another booking theirs to move.
+     */
     public function schedule(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.schedule') && $this->view($actor, $interview);
+        if (! $actor->can('interviews.schedule') || ! $this->view($actor, $interview)) {
+            return false;
+        }
+
+        return in_array($actor->getKey(), [$interview->scheduled_by, $interview->anchor_id], true)
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
     public function update(User $actor, Interview $interview): bool
@@ -79,12 +91,14 @@ class InterviewPolicy
     }
 
     /**
-     * Only the anchor on the interview may mark it conducted.
+     * Only the person taking the interview may mark it conducted.
      *
      * It is a statement about what they personally did, so a colleague cannot
      * record it on their behalf. The exception is somebody who oversees every
-     * interview (Admin), for the case where the anchor has left — there is no
-     * Gate bypass, so that has to be said here.
+     * interview and can move it between people (Admin), for the case where the
+     * interviewer has left — there is no Gate bypass, so that has to be said
+     * here. Seeing every interview is not enough on its own: the content team
+     * see them all, and take interviews too, but only their own.
      */
     public function conduct(User $actor, Interview $interview): bool
     {
@@ -93,15 +107,26 @@ class InterviewPolicy
         }
 
         return $interview->anchor_id === $actor->getKey()
-            || Scope::seesEverything($actor, 'interviews');
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
+    /**
+     * Handing over is the interviewer's last word on the interview — the note
+     * and the choice of writer are theirs — so the same rule as `conduct`:
+     * the person who took it, or somebody who oversees every interview and can
+     * move it between people (Admin). The writer picked at booking, or whoever
+     * booked it, is on the interview but did not take it.
+     */
     public function handover(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.handover')
-            && $interview->kind->requiresArticle()
-            && $interview->stage === InterviewStage::Conducted
-            && $this->isParticipant($actor, $interview);
+        if (! $actor->can('interviews.handover')
+            || ! $interview->kind->requiresArticle()
+            || $interview->stage !== InterviewStage::Conducted) {
+            return false;
+        }
+
+        return $interview->anchor_id === $actor->getKey()
+            || (Scope::seesEverything($actor, 'interviews') && $actor->can('interviews.reassign'));
     }
 
     public function reassign(User $actor, Interview $interview): bool
@@ -125,9 +150,12 @@ class InterviewPolicy
             && $this->view($actor, $interview);
     }
 
+    /** An Admin job, and only before anything has been made from it. */
     public function delete(User $actor, Interview $interview): bool
     {
-        return $actor->can('interviews.delete');
+        return $actor->can('interviews.delete')
+            && $this->view($actor, $interview)
+            && $interview->deletionBlocker() === null;
     }
 
     /** Attaching the transcript, the recording and the photos. */

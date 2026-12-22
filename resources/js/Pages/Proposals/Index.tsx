@@ -1,10 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { CheckCircle2, Clock3, FileText, Send } from 'lucide-react';
+import { CheckCircle2, Clock3, FileText, Plus, Send } from 'lucide-react';
+import { useState } from 'react';
 import { Pill, type Tone } from '@/Components/dashboard/parts';
 import { StatCard, StatGrid } from '@/Components/data/StatCard';
 import { PageHeader } from '@/Components/layout/PageHeader';
+import { Button } from '@/Components/ui/button';
 import { Card } from '@/Components/ui/card';
-import { Select } from '@/Components/ui/input';
+import { Dialog } from '@/Components/ui/dialog';
+import { Field, Select } from '@/Components/ui/input';
 import { EmptyState } from '@/Components/ui/misc';
 import { Pagination } from '@/Components/ui/pagination';
 import { CellStack, Table, TableWrap, TBody, TD, TH, THead, TR } from '@/Components/ui/table';
@@ -33,10 +36,14 @@ interface IndexProps {
     filters: { status: string };
     statuses: Array<{ value: string; label: string }>;
     counts: { pending: number; ready: number; sent: number; accepted: number };
-    can: { approve: boolean };
+    can: { approve: boolean; create: boolean };
+    openDeals: Array<{ id: number; label: string; code: string }>;
 }
 
-export default function ProposalsIndex({ proposals, filters, statuses, counts, can }: IndexProps) {
+export default function ProposalsIndex({ proposals, filters, statuses, counts, can, openDeals }: IndexProps) {
+    const [choosing, setChoosing] = useState(false);
+    const [dealId, setDealId] = useState('');
+
     const filter = (status: string) => router.get('/proposals', status ? { status } : {}, { preserveState: true, preserveScroll: true, replace: true });
 
     return (
@@ -48,9 +55,62 @@ export default function ProposalsIndex({ proposals, filters, statuses, counts, c
                 subtitle={
                     can.approve
                         ? 'Every proposal the team has written. The ones waiting for you are those over the discount limit.'
-                        : 'Proposals on your deals. Write a new one from the deal it is for.'
+                        : 'Proposals on your deals. Start a new one with New proposal, or from the deal itself.'
+                }
+                actions={
+                    can.create ? (
+                        <Button onClick={() => setChoosing(true)}>
+                            <Plus />
+                            New proposal
+                        </Button>
+                    ) : undefined
                 }
             />
+
+            {/* A proposal is always for a deal, so the first step is choosing which. */}
+            <Dialog
+                open={choosing}
+                onClose={() => setChoosing(false)}
+                title="New proposal"
+                description="Which deal is this proposal for?"
+                footer={
+                    openDeals.length > 0 ? (
+                        <>
+                            <Button variant="outline" onClick={() => setChoosing(false)}>
+                                Cancel
+                            </Button>
+                            <Button
+                                disabled={!dealId}
+                                onClick={() => router.visit(`/deals/${dealId}/proposals/create`)}
+                            >
+                                Continue
+                            </Button>
+                        </>
+                    ) : (
+                        <Button asChild>
+                            <Link href="/deals">Go to deals</Link>
+                        </Button>
+                    )
+                }
+            >
+                {openDeals.length > 0 ? (
+                    <Field label="Deal" htmlFor="proposal-deal">
+                        <Select id="proposal-deal" value={dealId} onChange={(event) => setDealId(event.target.value)}>
+                            <option value="">Choose a deal…</option>
+                            {openDeals.map((deal) => (
+                                <option key={deal.id} value={deal.id}>
+                                    {deal.code} — {deal.label}
+                                </option>
+                            ))}
+                        </Select>
+                    </Field>
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        There are no open deals to write a proposal for. Open a deal first — a proposal is always the
+                        price for one.
+                    </p>
+                )}
+            </Dialog>
 
             <StatGrid count={4}>
                 <StatCard

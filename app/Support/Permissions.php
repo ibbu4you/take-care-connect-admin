@@ -115,6 +115,7 @@ final class Permissions
                 // approval threshold cannot be sent until somebody holding this
                 // has looked at it.
                 'proposals.approve' => 'Approve a proposal with a large discount',
+                'proposals.delete' => 'Delete a proposal',
             ],
         ],
 

@@ -237,7 +237,7 @@ class LeadImportController extends Controller
     {
         $known = [];
 
-        foreach (Lead::withTrashed()->whereNotNull('phone_normalized')->pluck('phone_normalized') as $digits) {
+        foreach (Lead::query()->whereNotNull('phone_normalized')->pluck('phone_normalized') as $digits) {
             $key = $this->phoneKey($digits);
 
             if ($key !== null) {
@@ -298,7 +298,7 @@ class LeadImportController extends Controller
     {
         return User::query()
             ->active()
-            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER])
+            ->role([Roles::RELATIONSHIP_MANAGER, Roles::TELECALLER, Roles::SALES_EXECUTIVE, Roles::SALES_MANAGER, Roles::CONTENT])
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn (User $user) => ['id' => $user->id, 'name' => $user->name])

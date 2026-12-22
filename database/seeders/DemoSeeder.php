@@ -35,6 +35,7 @@ class DemoSeeder extends Seeder
             DemoDeliverableSeeder::class,
             DemoLeadSeeder::class,
             DemoSalesSeeder::class,
+            DemoSalesExecSeeder::class,
             // After sales: projects attach to the clients and deals it creates.
             DemoProjectSeeder::class,
             DemoAttendanceSeeder::class,

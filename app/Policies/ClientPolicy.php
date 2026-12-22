@@ -44,9 +44,16 @@ class ClientPolicy
         return $actor->can('clients.update') && $this->view($actor, $client);
     }
 
+    /**
+     * Deleting is an Admin job: only Admin holds `clients.delete`. A client
+     * with interviews, projects or deals is refused here too — see
+     * Client::deletionBlocker() for the reason shown to the person.
+     */
     public function delete(User $actor, Client $client): bool
     {
-        return $actor->can('clients.delete');
+        return $actor->can('clients.delete')
+            && $this->view($actor, $client)
+            && $client->deletionBlocker() === null;
     }
 
     /**

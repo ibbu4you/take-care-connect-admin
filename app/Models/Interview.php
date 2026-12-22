@@ -212,6 +212,25 @@ class Interview extends Model
     }
 
     /**
+     * Why this interview cannot be deleted, or null when it can.
+     *
+     * An article or creative work made from it is work somebody did; deleting
+     * the interview would leave it hanging off nothing. Delete those first.
+     */
+    public function deletionBlocker(): ?string
+    {
+        $articles = Article::where('interview_id', $this->id)->count();
+        $work = $this->deliverables()->count();
+
+        $parts = array_filter([
+            $articles ? $articles.' '.($articles === 1 ? 'article' : 'articles') : null,
+            $work ? $work.' '.($work === 1 ? 'piece of creative work' : 'pieces of creative work') : null,
+        ]);
+
+        return $parts === [] ? null : 'It has '.implode(' and ', $parts).' made from it. Delete those first, or cancel the interview instead.';
+    }
+
+    /**
      * Posters, reels and edits cut from this interview.
      *
      * @return MorphMany<Deliverable, $this>
