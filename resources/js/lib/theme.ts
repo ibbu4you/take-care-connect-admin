@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
 
@@ -48,34 +48,8 @@ export function useTheme(): { theme: Theme; toggle: () => void; setTheme: (theme
         });
     }, []);
 
-    /*
-     | Follow the OS only while the user has not chosen for themselves. Once
-     | they have, their choice outranks the system for good — a stored
-     | preference that silently flips at sunset is a bug report.
-     */
-    useEffect(() => {
-        const query = window.matchMedia('(prefers-color-scheme: dark)');
-
-        const onChange = (event: MediaQueryListEvent) => {
-            let stored: string | null = null;
-
-            try {
-                stored = localStorage.getItem(STORAGE_KEY);
-            } catch {
-                // Treated as "no preference stored", which is the safe default.
-            }
-
-            if (stored === null) {
-                const next: Theme = event.matches ? 'dark' : 'light';
-                document.documentElement.classList.toggle('dark', next === 'dark');
-                setThemeState(next);
-            }
-        };
-
-        query.addEventListener('change', onChange);
-
-        return () => query.removeEventListener('change', onChange);
-    }, []);
+    // Light is the default; the OS dark-mode setting is deliberately ignored.
+    // Only the person's own choice, stored above, turns dark on.
 
     return { theme, toggle, setTheme };
 }

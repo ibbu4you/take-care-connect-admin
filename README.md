@@ -196,6 +196,10 @@ HSL channels; `tailwind.config.js` maps them to utility names.
 swap rather than a component-by-component audit, and it is why the whole app
 re-themed correctly the moment `.dark` was added.
 
+Everyone starts on the light theme, whatever their computer's dark-mode
+setting. Dark is used only after the person picks *Dark theme* in the sidebar;
+the choice is kept in the browser (`tcc-theme` in localStorage).
+
 Stage colours live in `resources/js/config/stages.ts` as **literal class
 strings**, one map per workflow. Tailwind scans source files as plain text, so a
 class assembled at runtime (`bg-stage-${stage}`) is never generated and the chip

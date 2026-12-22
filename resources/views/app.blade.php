@@ -48,13 +48,14 @@
       | dark-mode user would get a full white flash on every page load. Wrapped
       | in try/catch because localStorage throws outright in some privacy modes,
       | and a theme preference is not worth a blank page.
+      |
+      | Light is the default for everyone, whatever the computer's own setting;
+      | dark only once the person has chosen it from the sidebar.
     --}}
     <script>
         (function () {
             try {
-                var stored = localStorage.getItem('tcc-theme');
-                var dark = stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
-                if (dark) { document.documentElement.classList.add('dark'); }
+                if (localStorage.getItem('tcc-theme') === 'dark') { document.documentElement.classList.add('dark'); }
             } catch (e) {}
         })();
     </script>
