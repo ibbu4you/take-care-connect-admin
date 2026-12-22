@@ -52,9 +52,16 @@ export function Pagination({ paginator, className }: PaginationProps) {
                     <ChevronLeft className="size-4" />
                 </Arrow>
 
-                {numbered.map((link, index) => (
-                    <PageLink key={`${link.label}-${index}`} url={link.url} active={link.active} label={link.label} />
-                ))}
+                {/* Phones get "Page 2 of 14"; the numbers alone can be wider than the screen. */}
+                <span className="px-2 text-xs text-muted-foreground sm:hidden">
+                    Page <span className="font-medium text-foreground tabular">{numbered.find((l) => l.active)?.label ?? 1}</span> of{' '}
+                    <span className="font-medium text-foreground tabular">{lastPage}</span>
+                </span>
+                <span className="hidden items-center gap-1 sm:flex">
+                    {numbered.map((link, index) => (
+                        <PageLink key={`${link.label}-${index}`} url={link.url} active={link.active} label={link.label} />
+                    ))}
+                </span>
 
                 <Arrow url={next?.url} label="Next page">
                     <ChevronRight className="size-4" />

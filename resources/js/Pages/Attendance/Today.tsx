@@ -20,6 +20,9 @@ interface Row {
     user: { id: number; name: string; initials: string; avatar_url: string | null; job_title: string | null; team: string | null; roles: string[] };
     state: State;
     day: AttendanceDayRow | null;
+    reason: string | null;
+    starts_at: string | null;
+    off_reason: string | null;
     leave: { type: string | null; half_day: string } | null;
     logs_count: number;
     missing_count: number;
@@ -29,27 +32,22 @@ interface Row {
 interface TodayProps {
     date: string;
     rows: Row[];
-    totals: { expected: number; in: number; out: number; late: number; leave: number; not_in: number; missing_logs: number };
+    totals: { expected: number; in: number; out: number; late: number; leave: number; not_in: number; off: number; missing_logs: number };
     roles: string[];
 }
 
-const STATE_META: Record<State, { label: string; className: string }> = {
-    in: { label: 'Checked in', className: 'bg-success/10 text-success' },
-    out: { label: 'Checked out', className: 'bg-muted text-muted-foreground' },
-    leave: { label: 'On leave', className: 'bg-primary/10 text-primary' },
-    off: { label: 'Day off', className: 'bg-muted text-muted-foreground' },
-    not_in: { label: 'Not in yet', className: 'bg-destructive/10 text-destructive' },
-};
+type Filter = State | 'late' | 'missing' | 'all';
 
 /**
  * Who is at work right now, where they checked in, and whether they are
- * keeping up with their hourly logs.
+ * posting their updates — grouped so what needs Admin comes first.
  */
 export default function AttendanceToday({ date: day, rows, totals, roles }: TodayProps) {
-    const [filter, setFilter] = useState<State | 'late' | 'missing' | 'all'>('all');
+    const [filter, setFilter] = useState<Filter>('all');
     const [role, setRole] = useState('');
     const [query, setQuery] = useState('');
-    const isToday = day === new Date().toISOString().slice(0, 10);
+    const today = localDate(new Date());
+    const isToday = day === today;
 
     // A live board: refresh every two minutes while it is open on today.
     useEffect(() => {
@@ -71,14 +69,23 @@ export default function AttendanceToday({ date: day, rows, totals, roles }: Toda
         [rows, filter, role, query],
     );
 
-    const tiles: Array<{ key: typeof filter; label: string; value: number; icon: typeof Users; tone: string }> = [
-        { key: 'all', label: 'Expected', value: totals.expected, icon: Users, tone: 'text-foreground' },
-        { key: 'in', label: 'Checked in', value: totals.in, icon: LogIn, tone: 'text-success' },
-        { key: 'late', label: 'Late', value: totals.late, icon: Clock, tone: 'text-warning' },
-        { key: 'not_in', label: 'Not in yet', value: totals.not_in, icon: UserX, tone: 'text-destructive' },
-        { key: 'leave', label: 'On leave', value: totals.leave, icon: CalendarX2, tone: 'text-primary' },
-        { key: 'out', label: 'Checked out', value: totals.out, icon: LogOut, tone: 'text-muted-foreground' },
-        { key: 'missing', label: 'Missed logs', value: totals.missing_logs, icon: AlertTriangle, tone: 'text-warning' },
+    const needsYou = (row: Row) => row.state === 'not_in' || row.missing_count > 0 || (row.state === 'in' && !isToday);
+    const groups: Array<{ key: string; title: string; help: string; rows: Row[] }> = [
+        { key: 'attention', title: 'Needs your attention', help: isToday ? 'Not checked in yet, or hours with no update' : 'Did not check in, never checked out, or hours with no update', rows: visible.filter(needsYou) },
+        { key: 'in', title: isToday ? 'At work now' : 'Never checked out', help: 'Checked in and not yet checked out', rows: visible.filter((r) => r.state === 'in' && !needsYou(r)) },
+        { key: 'out', title: 'Finished for the day', help: 'Checked in and checked out', rows: visible.filter((r) => r.state === 'out' && !needsYou(r)) },
+        { key: 'away', title: 'On leave or day off', help: 'Not expected at work', rows: visible.filter((r) => r.state === 'leave' || r.state === 'off') },
+    ].filter((g) => g.rows.length > 0);
+
+    const working = totals.expected - totals.leave - totals.off;
+    const tiles: Array<{ key: Filter; label: string; value: number; help: string; icon: typeof Users; tone: string }> = [
+        { key: 'all', label: 'Should be working', value: working, help: `${totals.expected} people, less leave and days off`, icon: Users, tone: 'text-foreground' },
+        { key: 'in', label: isToday ? 'At work now' : 'Never checked out', value: totals.in, help: 'Checked in, not out', icon: LogIn, tone: 'text-success' },
+        { key: 'out', label: 'Finished', value: totals.out, help: 'Checked out', icon: LogOut, tone: 'text-muted-foreground' },
+        { key: 'late', label: 'Came late', value: totals.late, help: 'In after the grace time', icon: Clock, tone: 'text-warning' },
+        { key: 'not_in', label: isToday ? 'Not checked in' : 'Did not come', value: totals.not_in, help: 'Working day, no check-in', icon: UserX, tone: 'text-destructive' },
+        { key: 'leave', label: 'On leave', value: totals.leave, help: 'Approved leave', icon: CalendarX2, tone: 'text-primary' },
+        { key: 'missing', label: 'Hours with no update', value: totals.missing_logs, help: 'Across everyone', icon: AlertTriangle, tone: totals.missing_logs > 0 ? 'text-destructive' : 'text-muted-foreground' },
     ];
 
     return (
@@ -87,42 +94,53 @@ export default function AttendanceToday({ date: day, rows, totals, roles }: Toda
 
             <PageHeader
                 title={isToday ? 'Team today' : `Team on ${date(day)}`}
-                subtitle="Who is in, where they checked in, and whether their hourly logs are up to date."
+                subtitle={isToday ? 'Who is at work, where they checked in, and whether they are posting updates. Updates itself every 2 minutes.' : 'Who worked that day, where they checked in, and the updates they posted.'}
                 actions={
                     <div className="flex items-center gap-2">
+                        {!isToday && (
+                            <Button variant="outline" onClick={() => router.get('/attendance/today')}>
+                                Back to today
+                            </Button>
+                        )}
                         <Input
                             type="date"
                             value={day}
-                            max={new Date().toISOString().slice(0, 10)}
+                            max={today}
                             onChange={(e) => router.get('/attendance/today', { date: e.target.value }, { preserveState: true })}
                             className="w-40"
-                            aria-label="Day"
+                            aria-label="Show another day"
+                            title="Show another day"
                         />
-                        <Button variant="outline" onClick={() => router.reload()} aria-label="Refresh">
+                        <Button variant="outline" onClick={() => router.reload()} aria-label="Refresh now" title="Refresh now">
                             <RefreshCw />
                         </Button>
                     </div>
                 }
             />
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-                {tiles.map((tile) => (
-                    <button
-                        key={tile.key}
-                        type="button"
-                        onClick={() => setFilter(filter === tile.key ? 'all' : tile.key)}
-                        className={cn(
-                            'rounded-xl border bg-card px-4 py-3 text-left shadow-card transition-all hover:border-primary/40',
-                            filter === tile.key && tile.key !== 'all' ? 'border-primary ring-2 ring-primary/20' : 'border-border',
-                        )}
-                    >
-                        <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                            <tile.icon className={cn('size-3.5', tile.tone)} aria-hidden="true" />
-                            {tile.label}
-                        </p>
-                        <p className={cn('mt-1 text-2xl font-bold tracking-tight', tile.tone)}>{tile.value}</p>
-                    </button>
-                ))}
+            <div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-7">
+                    {tiles.map((tile) => (
+                        <button
+                            key={tile.key}
+                            type="button"
+                            onClick={() => setFilter(filter === tile.key ? 'all' : tile.key)}
+                            aria-pressed={filter === tile.key && tile.key !== 'all'}
+                            className={cn(
+                                'rounded-xl border bg-card px-4 py-3 text-left shadow-card transition-all hover:border-primary/40',
+                                filter === tile.key && tile.key !== 'all' ? 'border-primary ring-2 ring-primary/20' : 'border-border',
+                            )}
+                        >
+                            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                                <tile.icon className={cn('size-3.5', tile.tone)} aria-hidden="true" />
+                                {tile.label}
+                            </p>
+                            <p className={cn('mt-1 text-2xl font-bold tracking-tight', tile.tone)}>{tile.value}</p>
+                            <p className="text-[11px] leading-snug text-muted-foreground">{tile.help}</p>
+                        </button>
+                    ))}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">Tap a box to show only those people; tap it again to show everyone.</p>
             </div>
 
             <Card>
@@ -140,78 +158,144 @@ export default function AttendanceToday({ date: day, rows, totals, roles }: Toda
                     </Select>
                     {filter !== 'all' && (
                         <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
-                            Clear filter
+                            Show everyone
                         </Button>
                     )}
                     <p className="text-xs text-muted-foreground sm:ml-auto">
-                        Showing {visible.length} of {rows.length}
+                        Showing {visible.length} of {rows.length} · click a person to see their month
                     </p>
                 </div>
 
                 {visible.length === 0 ? (
                     <EmptyState icon={Users} title="Nobody matches" description="Try another filter." />
                 ) : (
-                    <ul className="divide-y divide-border">
-                        {visible.map((row) => (
-                            <li key={row.user.id}>
-                                <Link
-                                    href={`/attendance/people/${row.user.id}`}
-                                    className="grid gap-3 px-5 py-4 transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,16rem)_auto] md:items-center"
-                                >
-                                    <div className="flex min-w-0 items-center gap-3">
-                                        <Avatar name={row.user.name} initials={row.user.initials} src={row.user.avatar_url} />
-                                        <div className="min-w-0">
-                                            <p className="truncate text-sm font-semibold">{row.user.name}</p>
-                                            <p className="truncate text-xs text-muted-foreground">{row.user.roles[0] ?? row.user.job_title}</p>
-                                        </div>
-                                    </div>
-
-                                    <div className="min-w-0 space-y-1">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <span className={cn('inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium', STATE_META[row.state].className)}>
-                                                {STATE_META[row.state].label}
-                                            </span>
-                                            {row.day?.status && row.state !== 'not_in' && <StatusBadge status={row.day.status} />}
-                                            {row.day?.check_in_at && (
-                                                <span className="text-xs text-muted-foreground">
-                                                    {time(row.day.check_in_at)}
-                                                    {row.day.check_out_at && ` – ${time(row.day.check_out_at)}`}
-                                                    {' · '}
-                                                    {hoursMinutes(row.day.worked_minutes)}
-                                                </span>
-                                            )}
-                                            {row.leave && <Badge tone="primary">{row.leave.type}{row.leave.half_day !== 'none' && ' (half day)'}</Badge>}
-                                        </div>
-                                        {row.day?.check_in && <LocationLine point={row.day.check_in} compact />}
-                                    </div>
-
-                                    <div className="min-w-0 text-xs">
-                                        {row.last_log ? (
-                                            <>
-                                                <p className="flex items-center gap-1 text-muted-foreground">
-                                                    <NotebookPen className="size-3.5" aria-hidden="true" />
-                                                    Last log {relative(row.last_log.logged_at)}
-                                                </p>
-                                                <p className="line-clamp-2 text-foreground/80">{row.last_log.summary}</p>
-                                            </>
-                                        ) : (
-                                            row.day?.check_in_at && <p className="text-muted-foreground">No logs yet</p>
-                                        )}
-                                    </div>
-
-                                    <div className="flex items-center gap-2 md:justify-end">
-                                        {row.day?.check_in_at && <Badge tone="outline">{row.logs_count} logged</Badge>}
-                                        {row.missing_count > 0 && <Badge tone="danger">{row.missing_count} missed</Badge>}
-                                        <ChevronRight className="hidden size-4 text-muted-foreground md:block" aria-hidden="true" />
-                                    </div>
-                                </Link>
-                            </li>
-                        ))}
-                    </ul>
+                    groups.map((group) => (
+                        <section key={group.key}>
+                            <h2 className="flex flex-wrap items-baseline gap-x-2 border-b border-border bg-muted/50 px-5 py-2">
+                                <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
+                                    {group.title} · {group.rows.length}
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">{group.help}</span>
+                            </h2>
+                            <ul className="divide-y divide-border">
+                                {group.rows.map((row) => (
+                                    <PersonRow key={row.user.id} row={row} isToday={isToday} />
+                                ))}
+                            </ul>
+                        </section>
+                    ))
                 )}
             </Card>
         </div>
     );
+}
+
+function PersonRow({ row, isToday }: { row: Row; isToday: boolean }) {
+    const d = row.day;
+    const late = d?.late_minutes ?? 0;
+
+    let headline: string;
+    switch (row.state) {
+        case 'in':
+            headline = isToday
+                ? `At work since ${time(d!.check_in_at!)} · ${hoursMinutes(d!.worked_minutes)} so far`
+                : `Checked in at ${time(d!.check_in_at!)} and never checked out`;
+            break;
+        case 'out':
+            headline = `Worked ${time(d!.check_in_at!)} – ${time(d!.check_out_at!)} · ${hoursMinutes(d!.worked_minutes)}`;
+            break;
+        case 'leave':
+            headline = `On leave${row.leave?.type ? ` · ${row.leave.type}` : ''}`;
+            break;
+        case 'off':
+            headline = row.off_reason ?? 'Day off';
+            break;
+        default:
+            headline = !isToday
+                ? 'Did not check in'
+                : row.starts_at && minutesNow() > toMinutes(row.starts_at)
+                  ? `Not checked in yet · was due at ${clock(row.starts_at)}`
+                  : `Not checked in yet · starts at ${row.starts_at ? clock(row.starts_at) : 'their start time'}`;
+    }
+
+    return (
+        <li>
+            <Link
+                href={`/attendance/people/${row.user.id}`}
+                className="grid gap-3 px-5 py-4 transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_minmax(0,17rem)_1rem] md:items-start"
+            >
+                <div className="flex min-w-0 items-center gap-3">
+                    <Avatar name={row.user.name} initials={row.user.initials} src={row.user.avatar_url} />
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{row.user.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{row.user.job_title ?? row.user.roles[0]}</p>
+                    </div>
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                    <p className={cn('text-sm font-medium', row.state === 'not_in' && 'text-destructive')}>{headline}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {d?.status && row.state !== 'not_in' && row.state !== 'off' && <StatusBadge status={d.status} />}
+                        {late > 0 && <Badge tone="warning">Came {hoursMinutes(late)} late</Badge>}
+                        {row.leave && row.leave.half_day !== 'none' && <Badge tone="primary">Half-day leave</Badge>}
+                        {row.state === 'out' && row.reason && <span className="text-xs text-muted-foreground">{row.reason}</span>}
+                    </div>
+                    {d?.check_in && (
+                        <div className="text-xs">
+                            <span className="text-muted-foreground">Checked in from </span>
+                            <LocationLine point={d.check_in} compact className="mt-0.5" />
+                        </div>
+                    )}
+                </div>
+
+                <div className="min-w-0 space-y-1.5 text-xs">
+                    {d?.check_in_at && (
+                        <div className="flex flex-wrap gap-1.5">
+                            <Badge tone={row.logs_count > 0 ? 'outline' : 'warning'}>
+                                {row.logs_count === 0 ? 'No updates yet' : `${row.logs_count} ${row.logs_count === 1 ? 'update' : 'updates'}`}
+                            </Badge>
+                            {row.missing_count > 0 && (
+                                <Badge tone="danger">
+                                    {row.missing_count} {row.missing_count === 1 ? 'hour' : 'hours'} with no update
+                                </Badge>
+                            )}
+                        </div>
+                    )}
+                    {row.last_log && (
+                        <div>
+                            <p className="flex items-center gap-1 text-muted-foreground">
+                                <NotebookPen className="size-3.5" aria-hidden="true" />
+                                Latest update, {isToday ? relative(row.last_log.logged_at) : `at ${time(row.last_log.logged_at!)}`}:
+                            </p>
+                            <p className="line-clamp-2 text-foreground/80">{row.last_log.summary}</p>
+                        </div>
+                    )}
+                </div>
+
+                <ChevronRight className="hidden size-4 self-center text-muted-foreground md:block" aria-hidden="true" />
+            </Link>
+        </li>
+    );
+}
+
+function localDate(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function toMinutes(hhmm: string): number {
+    const [h, m] = hhmm.split(':').map(Number);
+    return h * 60 + m;
+}
+
+function minutesNow(): number {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+}
+
+/** "9:30 am" from "09:30". */
+function clock(hhmm: string): string {
+    const [h, m] = hhmm.split(':').map(Number);
+    return new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(2000, 0, 1, h, m)).toLowerCase();
 }
 
 AttendanceToday.layout = adminLayout;

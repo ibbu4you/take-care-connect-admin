@@ -55,8 +55,12 @@ class AttendanceAdminController extends Controller
             ->get()
             ->keyBy('user_id');
 
-        $rows = $people->map(function (User $user) use ($days, $leave, $date) {
+        $holiday = \App\Models\Holiday::query()->whereDate('date', $date->toDateString())->value('name');
+
+        $rows = $people->map(function (User $user) use ($days, $leave, $date, $holiday) {
             $day = $days->get($user->id);
+            $shift = \App\Models\Shift::forUser($user, $day?->shift_id);
+            $dayOff = $holiday !== null || $shift->isWeekOff($date);
             $logs = $day?->workLogs ?? collect();
             $last = $logs->sortByDesc('logged_at')->first();
             $missing = $day ? count(WorkLogSlots::missing($day, $date->isToday() ? now() : $date->copy()->endOfDay(), $logs->pluck('slot')->map(fn ($s) => (int) $s)->all())) : 0;
@@ -65,7 +69,7 @@ class AttendanceAdminController extends Controller
                 $day?->isOpen() => 'in',
                 $day?->check_out_at !== null => 'out',
                 $leave->has($user->id) && ! $leave[$user->id]->isHalfDay() => 'leave',
-                in_array($day?->status, ['holiday', 'week_off'], true) => 'off',
+                $dayOff || in_array($day?->status, ['holiday', 'week_off'], true) => 'off',
                 default => 'not_in',
             };
 
@@ -73,6 +77,9 @@ class AttendanceAdminController extends Controller
                 'user' => $this->personData($user),
                 'state' => $state,
                 'day' => $day ? Present::day($day) : null,
+                'reason' => $day ? Present::reason($day, $shift, $holiday) : null,
+                'starts_at' => $shift->start_time ? substr((string) $shift->start_time, 0, 5) : null,
+                'off_reason' => $holiday !== null ? "Holiday: {$holiday}" : ($shift->isWeekOff($date) ? 'Weekly day off' : null),
                 'leave' => $leave->has($user->id) ? [
                     'type' => $leave[$user->id]->type?->name,
                     'half_day' => $leave[$user->id]->half_day,
@@ -97,6 +104,7 @@ class AttendanceAdminController extends Controller
                 'late' => $rows->filter(fn ($r) => ($r['day']['late_minutes'] ?? 0) > 0)->count(),
                 'leave' => $rows->where('state', 'leave')->count(),
                 'not_in' => $rows->where('state', 'not_in')->count(),
+                'off' => $rows->where('state', 'off')->count(),
                 'missing_logs' => $rows->sum('missing_count'),
             ],
             'roles' => $people->flatMap(fn (User $u) => $u->getRoleNames())->unique()->values(),

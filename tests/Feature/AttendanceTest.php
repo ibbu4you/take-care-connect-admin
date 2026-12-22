@@ -336,6 +336,25 @@ class AttendanceTest extends TestCase
                 ->where('days.20.reason', 'Worked only 10 min. Less than 4h in a day counts as absent.'));
     }
 
+    public function test_team_board_shows_days_off_as_off_not_missing(): void
+    {
+        $admin = $this->admin();
+        $user = $this->staff();
+
+        // Sunday is the default shift's day off.
+        $this->actingAs($admin)->get('/attendance/today?date=2026-12-20')
+            ->assertInertia(fn ($page) => $page
+                ->where('rows.0.state', 'off')
+                ->where('rows.0.off_reason', 'Weekly day off')
+                ->where('totals.not_in', 0));
+
+        // Monday, before anyone checks in: not in yet, with their start time.
+        $this->actingAs($admin)->get('/attendance/today')
+            ->assertInertia(fn ($page) => $page
+                ->where('rows.0.state', 'not_in')
+                ->where('rows.0.starts_at', '09:30'));
+    }
+
     // ── Working time ────────────────────────────────────────────────────────
 
     public function test_admin_sets_a_persons_own_working_time(): void
