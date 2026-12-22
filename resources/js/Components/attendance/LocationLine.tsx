@@ -1,4 +1,7 @@
 import { ExternalLink, MapPin } from 'lucide-react';
+import axios from 'axios';
+import { useEffect, useState } from 'react';
+import { placeName } from '@/hooks/useGeolocation';
 import { mapsUrl, type GeoPoint } from '@/lib/attendance';
 import { cn } from '@/lib/utils';
 
@@ -24,14 +27,42 @@ export function LocationLine({
         );
     }
 
+    return <Located point={point} className={className} compact={compact} />;
+}
+
+/** Records whose place name this page has already sent. */
+const filled = new Set<string>();
+
+function Located({ point, className, compact }: { point: GeoPoint; className?: string; compact: boolean }) {
+    // A record saved before its place name was found: look the name up here to
+    // show it. The server stores it when its own lookup succeeds.
+    const [looked, setLooked] = useState<string | null>(null);
+    useEffect(() => {
+        if (point.address) return;
+        let live = true;
+        void placeName(point.lat, point.lng).then((name) => {
+            if (!name) return;
+            if (live) setLooked(name);
+            // Store it, once per record per page view.
+            if (point.fill_url && !filled.has(point.fill_url)) {
+                filled.add(point.fill_url);
+                void axios.post(point.fill_url, { address: name }).catch(() => undefined);
+            }
+        });
+        return () => {
+            live = false;
+        };
+    }, [point.address, point.lat, point.lng, point.fill_url]);
+
     const coordinates = `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+    const place = point.address ?? looked;
 
     return (
         <span className={cn('flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground', className)}>
             <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="min-w-0">
-                <span className={cn('text-foreground/80', compact && 'line-clamp-1')} title={point.address ?? coordinates}>
-                    {point.address ?? coordinates}
+                <span className={cn('text-foreground/80', compact && 'line-clamp-1')} title={place ? `${place} (${coordinates})` : coordinates}>
+                    {place ?? coordinates}
                 </span>{' '}
                 <span className="whitespace-nowrap">
                     {point.accuracy !== null && (

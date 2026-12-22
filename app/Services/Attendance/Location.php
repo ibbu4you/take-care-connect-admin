@@ -22,6 +22,9 @@ final class Location
             'lat' => ['required', 'numeric', 'between:-90,90'],
             'lng' => ['required', 'numeric', 'between:-180,180'],
             'accuracy' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            // The place name the browser looked up for these coordinates. Optional:
+            // when it is missing the server looks it up itself.
+            'address' => ['nullable', 'string', 'max:500'],
         ];
     }
 
@@ -37,6 +40,13 @@ final class Location
         ];
     }
 
+    private static function address(mixed $value): ?string
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $value)) ?? '');
+
+        return $text === '' ? null : mb_substr($text, 0, 500);
+    }
+
     /**
      * The columns to store, with an optional prefix (`check_in_`, `check_out_`).
      *
@@ -49,7 +59,7 @@ final class Location
             "{$prefix}lat" => round((float) $validated['lat'], 7),
             "{$prefix}lng" => round((float) $validated['lng'], 7),
             "{$prefix}accuracy" => (int) round((float) $validated['accuracy']),
-            "{$prefix}address" => null,
+            "{$prefix}address" => self::address($validated['address'] ?? null),
             "{$prefix}ip" => $request->ip(),
             "{$prefix}device" => mb_substr((string) $request->userAgent(), 0, 255) ?: null,
         ];

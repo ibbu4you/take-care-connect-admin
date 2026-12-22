@@ -12,6 +12,8 @@ export interface GeoPoint {
     lng: number;
     accuracy: number | null;
     address: string | null;
+    /** Where to send a place name found in the browser, while none is stored. */
+    fill_url?: string | null;
     approximate: boolean;
     ip?: string | null;
     device?: string | null;

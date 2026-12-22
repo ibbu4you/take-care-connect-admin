@@ -305,18 +305,19 @@ function LocationStatus({ geo, onRetry }: { geo: GeoState; onRetry: () => void }
         return (
             <div
                 className={cn(
-                    'flex items-center gap-3 rounded-lg border px-3 py-2.5',
+                    'flex items-start gap-3 rounded-lg border px-3 py-2.5',
                     rough ? 'border-warning/30 bg-warning/5' : 'border-success/25 bg-success/5',
                 )}
             >
-                <MapPin className={cn('size-4 shrink-0', rough ? 'text-warning' : 'text-success')} aria-hidden="true" />
-                <p className="text-sm">
-                    <span className="font-medium">Location found</span>
-                    <span className="text-muted-foreground">
-                        {' '}
-                        · accurate to ±{geo.fix.accuracy} m{rough && ' — turn on GPS for a closer fix'}
-                    </span>
-                </p>
+                <MapPin className={cn('mt-0.5 size-4 shrink-0 self-start', rough ? 'text-warning' : 'text-success')} aria-hidden="true" />
+                <div className="min-w-0 text-sm">
+                    <p className="font-medium">
+                        {geo.fix.address ? `You are at ${geo.fix.address}` : geo.naming ? 'Location found · finding the place name…' : 'Location found'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                        Accurate to ±{geo.fix.accuracy} m{rough && ' — turn on GPS for a closer fix'}
+                    </p>
+                </div>
             </div>
         );
     }
@@ -331,16 +332,16 @@ function LocationStatus({ geo, onRetry }: { geo: GeoState; onRetry: () => void }
 
 /** Start locating as soon as a dialog opens, so the fix is ready by the time they press the button. */
 function useLocateOnOpen() {
-    const { state, locate } = useGeolocation();
+    const { state, locate, withName } = useGeolocation();
 
     useEffect(() => {
         void locate().catch(() => undefined);
     }, [locate]);
 
+    // The position, with its place name when the lookup is done (or nearly).
     const fix = useCallback(async (): Promise<Fix> => {
-        if (state.phase === 'ready') return state.fix;
-        return locate();
-    }, [state, locate]);
+        return withName(state.phase === 'ready' ? state.fix : await locate());
+    }, [state, locate, withName]);
 
     return { geo: state, fix, retry: () => void locate().catch(() => undefined) };
 }
@@ -423,9 +424,18 @@ const PROMPTS = ['Calls made', 'Meeting', 'Interview', 'Writing / editing', 'Des
 function photoStamp(geo: GeoState, who?: string): () => string[] {
     return () => {
         const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date());
-        const where = geo.phase === 'ready' ? `${geo.fix.lat.toFixed(5)}, ${geo.fix.lng.toFixed(5)}  ±${geo.fix.accuracy} m` : 'Location pending';
-        return [who ? `${who} · ${when}` : when, where];
+        if (geo.phase !== 'ready') return [who ? `${who} · ${when}` : when, 'Location pending'];
+        const coords = `${geo.fix.lat.toFixed(5)}, ${geo.fix.lng.toFixed(5)}  ±${geo.fix.accuracy} m`;
+        const place = geo.fix.address ? shortPlace(geo.fix.address) : null;
+        return [who ? `${who} · ${when}` : when, ...(place ? [place] : []), coords];
     };
+}
+
+/** The first few parts of a place name, short enough to print on a photo. */
+function shortPlace(address: string): string {
+    const parts = address.split(',').map((p) => p.trim()).filter(Boolean);
+    const short = parts.slice(0, 4).join(', ');
+    return short.length > 70 ? `${short.slice(0, 67)}…` : short;
 }
 
 function photoFile(photo: Blob): File {

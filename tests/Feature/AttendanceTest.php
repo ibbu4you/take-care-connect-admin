@@ -355,6 +355,33 @@ class AttendanceTest extends TestCase
                 ->where('rows.0.starts_at', '09:30'));
     }
 
+    public function test_the_place_name_from_the_browser_is_stored_with_the_position(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', [...self::HERE, 'address' => '  Usman Road,   T. Nagar, Chennai '])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Usman Road, T. Nagar, Chennai', AttendanceDay::firstOrFail()->check_in_address);
+    }
+
+    public function test_a_missing_place_name_can_be_filled_once_by_its_owner_or_admin(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+        $day = AttendanceDay::firstOrFail();
+        $this->assertNull($day->check_in_address);
+
+        // Someone else's record: refused.
+        $this->actingAs($this->staff())->post("/attendance/places/day/{$day->id}/in", ['address' => 'Somewhere else'])->assertForbidden();
+
+        $this->actingAs($user)->post("/attendance/places/day/{$day->id}/in", ['address' => 'Usman Road, T. Nagar'])->assertNoContent();
+        $this->assertSame('Usman Road, T. Nagar', $day->fresh()->check_in_address);
+
+        // Never overwritten once stored.
+        $this->actingAs($this->admin())->post("/attendance/places/day/{$day->id}/in", ['address' => 'Another place'])->assertNoContent();
+        $this->assertSame('Usman Road, T. Nagar', $day->fresh()->check_in_address);
+    }
+
     // ── Working time ────────────────────────────────────────────────────────
 
     public function test_admin_sets_a_persons_own_working_time(): void

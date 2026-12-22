@@ -71,6 +71,33 @@ class AttendanceController extends Controller
         ]);
     }
 
+    /**
+     * Store a place name the browser looked up for a position saved without one.
+     *
+     * Only fills an empty address — never replaces one — and only for the
+     * person's own record or for whoever may see everybody's.
+     */
+    public function fillPlace(Request $request, string $type, int $id, string $which): \Illuminate\Http\Response
+    {
+        $validated = $request->validate(['address' => ['required', 'string', 'max:500']]);
+
+        [$record, $prefix] = match (true) {
+            $type === 'log' && $which === 'log' => [WorkLog::query()->findOrFail($id), ''],
+            $type === 'day' && in_array($which, ['in', 'out'], true) => [AttendanceDay::query()->findOrFail($id), $which === 'in' ? 'check_in_' : 'check_out_'],
+            default => abort(404),
+        };
+
+        $user = $request->user();
+        abort_unless($record->user_id === $user->id || $user->can('attendance.view.all'), 403);
+
+        if ($record->getAttribute("{$prefix}lat") !== null && $record->getAttribute("{$prefix}address") === null) {
+            $columns = Location::columns(['lat' => $record->getAttribute("{$prefix}lat"), 'lng' => $record->getAttribute("{$prefix}lng"), 'accuracy' => 0, 'address' => $validated['address']], $request, $prefix);
+            $record->forceFill(["{$prefix}address" => $columns["{$prefix}address"]])->saveQuietly();
+        }
+
+        return response()->noContent();
+    }
+
     /** The chip's state, polled every few minutes in case another device changed it. */
     public function status(Request $request): JsonResponse
     {

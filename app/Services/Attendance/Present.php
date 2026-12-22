@@ -57,6 +57,12 @@ final class Present
             'lng' => (float) $lng,
             'accuracy' => $accuracy !== null ? (int) $accuracy : null,
             'address' => $record->getAttribute("{$prefix}address"),
+            // Where the browser sends the place name it finds, while none is stored.
+            'fill_url' => $record->getAttribute("{$prefix}address") === null && $record->getKey()
+                ? '/attendance/places/'.($record instanceof WorkLog ? 'log' : 'day').'/'.$record->getKey().'/'.match ($prefix) {
+                    'check_in_' => 'in', 'check_out_' => 'out', default => 'log',
+                }
+                : null,
             'approximate' => $accuracy !== null && (int) $accuracy > Settings::int('attendance.low_accuracy_meters'),
             'ip' => $record->getAttribute("{$prefix}ip"),
             'device' => $record->getAttribute("{$prefix}device"),

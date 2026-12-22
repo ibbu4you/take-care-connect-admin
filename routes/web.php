@@ -274,6 +274,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
      */
     Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
     Route::get('/attendance/status', [AttendanceController::class, 'status'])->name('attendance.status');
+    Route::post('/attendance/places/{type}/{id}/{which}', [AttendanceController::class, 'fillPlace'])
+        ->whereIn('type', ['day', 'log'])->whereIn('which', ['in', 'out', 'log'])->whereNumber('id')
+        ->middleware('throttle:120,1')->name('attendance.places.fill');
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('throttle:20,1')->name('attendance.check-in');
     Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->middleware('throttle:20,1')->name('attendance.check-out');
     Route::get('/work-log', [WorkLogController::class, 'index'])->name('worklog.index');
