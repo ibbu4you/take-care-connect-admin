@@ -56,6 +56,8 @@ export interface AttendanceDayRow {
     overtime_minutes?: number;
     auto_closed?: boolean;
     admin_note?: string | null;
+    /** Why the day has its status, in a sentence. */
+    reason?: string | null;
     is_open?: boolean;
     interval?: number;
     logs?: WorkLogRow[] | null;
@@ -132,13 +134,13 @@ export const STATUSES = Object.keys(STATUS_META) as AttendanceStatus[];
 
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** "7h 32m" from minutes. */
+/** "7h 32m", or "45 min" under an hour, from minutes. */
 export function hoursMinutes(minutes: number | null | undefined): string {
     const total = Math.max(0, Math.round(Number(minutes ?? 0)));
     const h = Math.floor(total / 60);
     const m = total % 60;
 
-    if (h === 0) return `${m}m`;
+    if (h === 0) return `${m} min`;
     return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 

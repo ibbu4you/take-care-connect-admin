@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { LocationLine } from '@/Components/attendance/LocationLine';
 import { LogPhoto } from '@/Components/attendance/LogPhoto';
 import { Badge } from '@/Components/ui/badge';
-import type { AttendanceDayRow, MissingSlot, WorkLogRow } from '@/lib/attendance';
+import { hoursMinutes, type AttendanceDayRow, type MissingSlot, type WorkLogRow } from '@/lib/attendance';
 import { time } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -44,7 +44,7 @@ export function DayTimeline({
             at: new Date(day.check_in_at).getTime(),
             node: (
                 <Item icon={<LogIn className="size-3.5" />} tone="success" title={`Checked in at ${time(day.check_in_at)}`}
-                    meta={day.late_minutes ? <Badge tone="warning">{day.late_minutes} min late</Badge> : null}
+                    meta={day.late_minutes ? <Badge tone="warning">{hoursMinutes(day.late_minutes)} late</Badge> : null}
                 >
                     <LocationLine point={day.check_in} />
                 </Item>
@@ -60,20 +60,20 @@ export function DayTimeline({
                 <Item
                     icon={<NotebookPen className="size-3.5" />}
                     tone="primary"
-                    title={`${time(log.period_start)} – ${time(log.period_end)}`}
+                    title={`Work update · ${time(log.period_start)} – ${time(log.period_end)}`}
                     meta={
                         <>
-                            {log.is_late && <Badge tone="warning">Logged late</Badge>}
+                            {log.is_late && <Badge tone="warning">Posted late</Badge>}
                             {log.edited && <Badge tone="info">Edited{log.editor ? ` by ${log.editor}` : ''}</Badge>}
                             {(onEditLog || onDeleteLog) && (
                                 <span className="ml-auto flex items-center gap-0.5">
                                     {onEditLog && (
-                                        <IconButton label="Edit log" onClick={() => onEditLog(log)}>
+                                        <IconButton label="Edit update" onClick={() => onEditLog(log)}>
                                             <Pencil className="size-3.5" />
                                         </IconButton>
                                     )}
                                     {onDeleteLog && (
-                                        <IconButton label="Delete log" onClick={() => onDeleteLog(log)} danger>
+                                        <IconButton label="Delete update" onClick={() => onDeleteLog(log)} danger>
                                             <Trash2 className="size-3.5" />
                                         </IconButton>
                                     )}
@@ -86,7 +86,7 @@ export function DayTimeline({
                         <LogPhoto url={log.photo_url} caption={`${time(log.period_start)} – ${time(log.period_end)}`} />
                         <div className="min-w-0 flex-1 space-y-1">
                             <p className="whitespace-pre-line text-sm text-foreground">{log.summary}</p>
-                            <p className="text-[11px] text-muted-foreground">Written at {time(log.logged_at)}</p>
+                            <p className="text-[11px] text-muted-foreground">Posted at {time(log.logged_at)}</p>
                             <LocationLine point={log.location} />
                         </div>
                     </div>
@@ -101,7 +101,7 @@ export function DayTimeline({
             at: new Date(slot.start).getTime(),
             node: (
                 <Item icon={<NotebookPen className="size-3.5" />} tone="muted" dashed title={`${time(slot.start)} – ${time(slot.end)}`}
-                    meta={<Badge tone="danger">Not logged</Badge>}
+                    meta={<Badge tone="danger">No update</Badge>}
                 >
                     {onFill ? (
                         <button
@@ -112,7 +112,7 @@ export function DayTimeline({
                             Fill in this hour →
                         </button>
                     ) : (
-                        <p className="text-sm text-muted-foreground">No log was written for this hour.</p>
+                        <p className="text-sm text-muted-foreground">Nothing was posted for this hour.</p>
                     )}
                 </Item>
             ),
@@ -127,8 +127,8 @@ export function DayTimeline({
                 <Item icon={<LogOut className="size-3.5" />} tone="muted" title={`Checked out at ${time(day.check_out_at)}`}
                     meta={
                         <>
-                            {day.auto_closed && <Badge tone="danger">Auto check-out</Badge>}
-                            {day.early_leave_minutes ? <Badge tone="warning">Left {day.early_leave_minutes} min early</Badge> : null}
+                            {day.auto_closed && <Badge tone="danger">Checked out by the system</Badge>}
+                            {day.early_leave_minutes ? <Badge tone="warning">Left {hoursMinutes(day.early_leave_minutes)} early</Badge> : null}
                         </>
                     }
                 >

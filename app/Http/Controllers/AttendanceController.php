@@ -225,13 +225,20 @@ class AttendanceController extends Controller
         $shift = \App\Models\Shift::forUser($user);
         $since = $user->created_at?->toDateString();
         $rows = [];
+        $shiftFor = [];
 
         foreach (CarbonPeriod::create($from, $to) as $date) {
             $key = $date->toDateString();
             $day = $days->get($key);
 
             if ($day !== null) {
-                $rows[] = [...Present::day($day, $withLogs), 'holiday' => $holidays->get($key)?->name];
+                $shiftFor[$day->shift_id ?? 0] ??= \App\Models\Shift::forUser($user, $day->shift_id);
+                $holiday = $holidays->get($key)?->name;
+                $rows[] = [
+                    ...Present::day($day, $withLogs),
+                    'holiday' => $holiday,
+                    'reason' => Present::reason($day, $shiftFor[$day->shift_id ?? 0], $holiday),
+                ];
 
                 continue;
             }
@@ -249,6 +256,12 @@ class AttendanceController extends Controller
                 'status' => $status,
                 'status_label' => $status ? Present::STATUS_LABELS[$status] : null,
                 'holiday' => $holidays->get($key)?->name,
+                'reason' => match ($status) {
+                    'holiday' => 'Company holiday.',
+                    'week_off' => 'Weekly day off.',
+                    'absent' => 'Did not check in on a working day.',
+                    default => null,
+                },
                 'logs' => $withLogs ? [] : null,
                 'missing' => [],
             ];

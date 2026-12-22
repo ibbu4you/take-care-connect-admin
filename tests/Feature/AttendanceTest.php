@@ -321,6 +321,21 @@ class AttendanceTest extends TestCase
         $this->assertContains('Another hour done', $reminders->pluck('data.title')->all());
     }
 
+    public function test_admin_sees_why_a_day_got_its_status(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+        Carbon::setTestNow('2026-12-21 09:50:00');
+        $this->actingAs($user)->post('/attendance/check-out', ['summary' => 'Had to leave for a family emergency.', ...self::HERE, 'photo' => $this->photo()])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin())->get("/attendance/people/{$user->id}")
+            ->assertInertia(fn ($page) => $page
+                ->component('Attendance/Person')
+                ->where('days.20.status', 'absent')
+                ->where('days.20.reason', 'Worked only 10 min. Less than 4h in a day counts as absent.'));
+    }
+
     // ── Working time ────────────────────────────────────────────────────────
 
     public function test_admin_sets_a_persons_own_working_time(): void

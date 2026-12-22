@@ -136,6 +136,64 @@ final class Present
     }
 
     /**
+     * Why a day has the status it has, in one plain sentence for Admin and the
+     * employee: what was worked against what the day needed.
+     */
+    public static function reason(AttendanceDay $day, Shift $shift, ?string $holiday = null): string
+    {
+        $worked = (int) $day->worked_minutes;
+        $full = (int) $shift->full_day_minutes;
+        $half = (int) $shift->half_day_minutes;
+        $start = $day->shiftStartAt();
+        $lateAfter = $start?->copy()->addMinutes((int) $day->grace_minutes);
+        $in = $day->check_in_at?->format('g:i a');
+
+        if ($day->status_locked) {
+            return 'Status set by Admin by hand, so it is not worked out from the times.';
+        }
+
+        if ($day->isOpen() && $day->date?->isBefore(today())) {
+            return "Checked in at {$in} and never checked out. Set the check-out time to settle this day.";
+        }
+
+        if ($day->isOpen()) {
+            return "Checked in at {$in} and still working. The final status is decided at check-out.";
+        }
+
+        $extra = $worked > 0 ? ' Worked '.self::duration($worked).', counted as overtime.' : '';
+
+        return match ($day->status) {
+            'holiday' => 'Company holiday'.($holiday ? " ({$holiday})" : '').'.'.$extra,
+            'week_off' => 'Weekly day off.'.$extra,
+            'on_leave' => 'On approved leave for the whole day.',
+            'absent' => $day->check_in_at === null
+                ? 'Did not check in on a working day.'
+                : 'Worked only '.self::duration($worked).'. Less than '.self::duration($half).' in a day counts as absent.',
+            'half_day' => $day->leave_request_id
+                ? 'Half-day leave, and worked '.self::duration($worked).'.'
+                : 'Worked '.self::duration($worked).'. A full day needs '.self::duration($full).'; between '.self::duration($half).' and that is a half day.',
+            'late' => 'Checked in at '.$in.', '.self::duration((int) $day->late_minutes).' after the '.$start?->format('g:i a').' start'
+                .($lateAfter ? ' (late counts from '.$lateAfter->format('g:i a').')' : '').'. Worked '.self::duration($worked).'.',
+            'present' => 'On time and worked '.self::duration($worked).($full ? ' — a full day is '.self::duration($full).'.' : '.'),
+            default => '',
+        };
+    }
+
+    /** "2h 13m", "45 min", "8h". */
+    public static function duration(int $minutes): string
+    {
+        $minutes = max(0, $minutes);
+        $h = intdiv($minutes, 60);
+        $m = $minutes % 60;
+
+        if ($h === 0) {
+            return "{$m} min";
+        }
+
+        return $m === 0 ? "{$h}h" : "{$h}h {$m}m";
+    }
+
+    /**
      * Somebody's regular working time, as Admin sees and edits it.
      *
      * @return array<string, mixed>
