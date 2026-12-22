@@ -15,7 +15,7 @@ class WorkLog extends Model
     use Auditable;
 
     protected $fillable = [
-        'attendance_day_id', 'user_id', 'slot', 'period_start', 'period_end', 'summary',
+        'attendance_day_id', 'user_id', 'slot', 'period_start', 'period_end', 'summary', 'photo_path',
         'logged_at', 'is_late', 'lat', 'lng', 'accuracy', 'address', 'ip', 'device', 'edited_by',
     ];
 

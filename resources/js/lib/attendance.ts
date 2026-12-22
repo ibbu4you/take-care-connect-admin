@@ -23,6 +23,7 @@ export interface WorkLogRow {
     period_start: string;
     period_end: string;
     summary: string;
+    photo_url: string | null;
     logged_at: string;
     is_late: boolean;
     location: GeoPoint | null;
@@ -67,6 +68,8 @@ export interface AttendanceState {
     day: AttendanceDayRow | null;
     next_log_due_at: string | null;
     missing: MissingSlot[];
+    /** The hour under way: posting an update now goes into it. */
+    current: { slot: number; start: string; end: string; updates: number } | null;
     final: { slot: number; start: string; minutes: number; required: boolean } | null;
 }
 

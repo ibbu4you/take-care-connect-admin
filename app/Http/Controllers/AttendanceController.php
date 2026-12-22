@@ -146,13 +146,18 @@ class AttendanceController extends Controller
         $validated = $request->validate([
             ...Location::rules(),
             'summary' => [$needsSummary ? 'required' : 'nullable', 'string', 'min:10', 'max:2000'],
+            // The closing update is a work log like any other, so it carries a photo too.
+            'photo' => ['required_with:summary', 'nullable', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
         ], [
             ...Location::messages(),
             'summary.required' => 'Say what you did since '.$final['start']->format('g:i a').' before checking out.',
             'summary.min' => 'Write a little more — at least 10 characters.',
+            'photo.required_with' => 'Take a photo of where you are.',
         ]);
 
-        DB::transaction(function () use ($day, $validated, $request, $now, $final, $user) {
+        $log = null;
+
+        DB::transaction(function () use ($day, $validated, $request, $now, $final, $user, &$log) {
             $location = Location::columns($validated, $request);
 
             if (! empty($validated['summary'])) {
@@ -164,6 +169,7 @@ class AttendanceController extends Controller
                     'period_start' => $final['start'],
                     'period_end' => $now,
                     'summary' => trim($validated['summary']),
+                    'photo_path' => WorkLogController::storePhoto($request, $user->id),
                     'logged_at' => $now,
                     'is_late' => false,
                 ]);
@@ -180,6 +186,10 @@ class AttendanceController extends Controller
         });
 
         GeocodeLocation::soon(AttendanceDay::class, $day->id, 'check_out_');
+
+        if ($log !== null) {
+            WorkLogController::tellAdmin($log, $user);
+        }
 
         $hours = intdiv($day->worked_minutes, 60);
         $minutes = $day->worked_minutes % 60;

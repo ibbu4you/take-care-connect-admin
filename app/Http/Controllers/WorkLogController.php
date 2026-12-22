@@ -5,27 +5,94 @@ namespace App\Http\Controllers;
 use App\Jobs\GeocodeLocation;
 use App\Models\AttendanceDay;
 use App\Models\WorkLog;
+use App\Models\User;
 use App\Services\Attendance\Location;
+use App\Services\Attendance\Present;
 use App\Services\Attendance\WorkLogSlots;
+use App\Support\Notifier;
 use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The hourly work log.
+ * The work log.
  *
- * An employee writes one for each slot that has ended, from where they are when
- * they write it. A slot can still be filled in after it was missed; it is saved
- * with `is_late` so Admin can tell a log written at 11:05 about 10–11 from one
- * written at 4 pm about the same hour.
+ * An employee posts an update whenever they like while checked in, each with a
+ * photo taken there and then and the position it was taken at. The day is
+ * still counted in hours from check-in, and every hour gets a reminder; an hour
+ * with at least one update is logged. An hour that ended with nothing can be
+ * filled in afterwards and is saved with `is_late` if that is past the window.
  *
- * Admin (`attendance.manage`) can add, rewrite and delete any log. Those are
- * recorded against Admin in `edited_by` and in the audit log.
+ * Admin (`attendance.view.all`) is told about every update. Admin
+ * (`attendance.manage`) can add, rewrite and delete any log; those are recorded
+ * against Admin in `edited_by` and in the audit log.
  */
 class WorkLogController extends Controller
 {
+    /** Photos are resized in the browser; this only stops something absurd. */
+    private const PHOTO_MAX_KB = 8192;
+
+    /** Log my work: post an update, see today's. */
+    public function index(Request $request): Response|RedirectResponse
+    {
+        $user = $request->user();
+
+        if (! $user->can('attendance.mark')) {
+            return $user->can('attendance.view.all') ? redirect()->route('attendance.logs') : abort(403);
+        }
+
+        $day = AttendanceDay::query()
+            ->with(['workLogs' => fn ($q) => $q->orderBy('logged_at'), 'workLogs.editor:id,name'])
+            ->where('user_id', $user->id)
+            ->whereDate('date', today()->toDateString())
+            ->first();
+
+        return Inertia::render('WorkLog/Index', [
+            'today' => $day ? Present::day($day, withLogs: true) : null,
+            'interval' => Settings::int('attendance.log_interval_minutes'),
+            'stats' => [
+                'week' => WorkLog::query()->where('user_id', $user->id)->where('logged_at', '>=', now()->startOfWeek())->count(),
+                'late_week' => WorkLog::query()->where('user_id', $user->id)->where('logged_at', '>=', now()->startOfWeek())->where('is_late', true)->count(),
+            ],
+        ]);
+    }
+
+    /** My logs: everything I have posted, newest day first. */
+    public function mine(Request $request): Response
+    {
+        $user = $request->user();
+        abort_unless($user->canAny(['attendance.mark', 'attendance.view']), 403);
+
+        $validated = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $logs = WorkLog::query()
+            ->with('editor:id,name')
+            ->where('user_id', $user->id)
+            ->when($validated['from'] ?? null, fn ($q, $from) => $q->where('period_start', '>=', Carbon::parse($from)->startOfDay()))
+            ->when($validated['to'] ?? null, fn ($q, $to) => $q->where('period_start', '<=', Carbon::parse($to)->endOfDay()))
+            ->when($validated['q'] ?? null, fn ($q, $term) => $q->where('summary', 'like', '%'.addcslashes($term, '%_\\').'%'))
+            ->orderByDesc('period_start')
+            ->paginate(30)
+            ->withQueryString()
+            ->through(fn (WorkLog $log) => Present::log($log));
+
+        return Inertia::render('WorkLog/Mine', [
+            'logs' => $logs,
+            'filters' => ['from' => $validated['from'] ?? null, 'to' => $validated['to'] ?? null, 'q' => $validated['q'] ?? ''],
+        ]);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $user = $request->user();
@@ -33,12 +100,15 @@ class WorkLogController extends Controller
 
         $validated = $request->validate([
             ...Location::rules(),
-            'slot' => ['required', 'integer', 'min:1', 'max:48'],
+            'slot' => ['nullable', 'integer', 'min:1', 'max:48'],
             'summary' => ['required', 'string', 'min:10', 'max:2000'],
+            'photo' => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp', 'max:'.self::PHOTO_MAX_KB],
         ], [
             ...Location::messages(),
-            'summary.required' => 'Say what you did in this hour.',
+            'summary.required' => 'Say what you have been doing.',
             'summary.min' => 'Write a little more — at least 10 characters.',
+            'photo.required' => 'Take a photo of where you are.',
+            'photo.image' => 'That is not a photo. Take one with the camera.',
         ]);
 
         $day = AttendanceDay::query()
@@ -51,18 +121,32 @@ class WorkLogController extends Controller
             throw ValidationException::withMessages(['summary' => 'Check in first. Work logs are written while you are checked in.']);
         }
 
-        $slot = (int) $validated['slot'];
+        $due = WorkLogSlots::dueCount($day, now());
+        $current = $due + 1;
+        $slot = (int) ($validated['slot'] ?? $current);
 
-        if ($slot > WorkLogSlots::dueCount($day, now())) {
-            throw ValidationException::withMessages(['summary' => 'That hour has not finished yet.']);
+        if ($slot > $current) {
+            throw ValidationException::withMessages(['summary' => 'That hour has not started yet.']);
         }
 
-        if ($day->workLogs()->where('slot', $slot)->exists()) {
-            throw ValidationException::withMessages(['summary' => 'That hour is already logged.']);
-        }
+        [$slotStart, $slotEnd] = WorkLogSlots::period($day, $slot);
 
-        [$start, $end] = WorkLogSlots::period($day, $slot);
-        $late = now()->greaterThan($end->copy()->addMinutes(Settings::int('attendance.late_log_minutes')));
+        if ($slot <= $due) {
+            // An hour that has ended: filling it in, once.
+            if ($day->workLogs()->where('slot', $slot)->exists()) {
+                throw ValidationException::withMessages(['summary' => 'That hour is already logged.']);
+            }
+
+            [$start, $end] = [$slotStart, $slotEnd];
+            $late = now()->greaterThan($end->copy()->addMinutes(Settings::int('attendance.late_log_minutes')));
+        } else {
+            // An update now, in the hour under way: it covers the time since the
+            // last update in this hour, or since the hour began.
+            $previous = $day->workLogs()->where('slot', $slot)->max('period_end');
+            $start = $previous ? Carbon::parse($previous)->max($slotStart) : $slotStart;
+            $end = now();
+            $late = false;
+        }
 
         $log = WorkLog::create([
             ...Location::columns($validated, $request),
@@ -72,13 +156,49 @@ class WorkLogController extends Controller
             'period_start' => $start,
             'period_end' => $end,
             'summary' => trim($validated['summary']),
+            'photo_path' => self::storePhoto($request, $user->id),
             'logged_at' => now(),
             'is_late' => $late,
         ]);
 
         GeocodeLocation::soon(WorkLog::class, $log->id);
+        self::tellAdmin($log, $user);
 
         return back()->with('success', 'Logged '.$start->format('g:i').'–'.$end->format('g:i a').'.'.($late ? ' Marked as late.' : ''));
+    }
+
+    /** The photo on a log: its author, and whoever can see everybody's attendance. */
+    public function photo(Request $request, WorkLog $log): StreamedResponse
+    {
+        $user = $request->user();
+        abort_unless($log->user_id === $user->id || $user->can('attendance.view.all'), 403);
+        abort_unless($log->photo_path && Storage::disk('workfiles')->exists($log->photo_path), 404);
+
+        return Storage::disk('workfiles')->response($log->photo_path, null, [
+            'Cache-Control' => 'private, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /** Save the uploaded photo to the private disk; null when there is none. */
+    public static function storePhoto(Request $request, int $userId): ?string
+    {
+        $file = $request->file('photo');
+
+        return $file ? $file->store("worklogs/{$userId}/".now()->format('Y-m'), 'workfiles') : null;
+    }
+
+    /** Admin hears about every update — that is what they asked for. */
+    public static function tellAdmin(WorkLog $log, User $author): void
+    {
+        Notifier::toPermission(
+            'attendance.view.all',
+            'worklog_posted',
+            "{$author->name} posted a work update",
+            Str::limit($log->summary, 140),
+            '/attendance/logs?user='.$author->id,
+            $author,
+        );
     }
 
     /**
@@ -118,7 +238,12 @@ class WorkLogController extends Controller
     {
         abort_unless($request->user()->can('attendance.manage'), 403);
 
+        $photo = $log->photo_path;
         $log->delete();
+
+        if ($photo) {
+            Storage::disk('workfiles')->delete($photo);
+        }
 
         return back()->with('success', 'Work log deleted.');
     }
@@ -140,10 +265,6 @@ class WorkLogController extends Controller
         $slot = $day->check_in_at
             ? max(1, intdiv(max(0, (int) floor(($start->getTimestamp() - $day->check_in_at->getTimestamp()) / 60)), WorkLogSlots::interval($day)) + 1)
             : 1;
-
-        while ($day->workLogs()->where('slot', $slot)->exists()) {
-            $slot++;
-        }
 
         WorkLog::create([
             'attendance_day_id' => $day->id,

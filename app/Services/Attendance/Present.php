@@ -3,6 +3,7 @@
 namespace App\Services\Attendance;
 
 use App\Models\AttendanceDay;
+use App\Models\Shift;
 use App\Models\User;
 use App\Models\WorkLog;
 use App\Support\Settings;
@@ -73,6 +74,7 @@ final class Present
             'period_start' => $log->period_start?->toIso8601String(),
             'period_end' => $log->period_end?->toIso8601String(),
             'summary' => $log->summary,
+            'photo_url' => $log->photo_path ? '/attendance/logs/'.$log->id.'/photo' : null,
             'logged_at' => $log->logged_at?->toIso8601String(),
             'is_late' => $log->is_late,
             'location' => self::location($log),
@@ -134,6 +136,28 @@ final class Present
     }
 
     /**
+     * Somebody's regular working time, as Admin sees and edits it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function hours(User $user): array
+    {
+        $shift = Shift::forUser($user);
+
+        return [
+            'shift_id' => $user->shift_id,
+            'shift_name' => $shift->name,
+            'own' => $user->hasOwnHours(),
+            'start' => substr((string) $shift->start_time, 0, 5),
+            'end' => substr((string) $shift->end_time, 0, 5),
+            'week_offs' => array_values(array_map('intval', $shift->week_offs ?? [])),
+            'grace_minutes' => (int) $shift->grace_minutes,
+            'full_day_minutes' => (int) $shift->full_day_minutes,
+            'half_day_minutes' => (int) $shift->half_day_minutes,
+        ];
+    }
+
+    /**
      * What every page needs to draw the check-in chip and run the reminder.
      *
      * @return array<string, mixed>|null
@@ -156,6 +180,7 @@ final class Present
                 'day' => $day ? self::day($day) : null,
                 'next_log_due_at' => null,
                 'missing' => [],
+                'current' => null,
                 'final' => null,
             ];
         }
@@ -168,6 +193,17 @@ final class Present
             'day' => self::day($day),
             'next_log_due_at' => WorkLogSlots::nextDueAt($day, now())?->toIso8601String(),
             'missing' => self::missing($day, $logged),
+            'current' => $day->isOpen() ? (function () use ($day) {
+                $slot = WorkLogSlots::dueCount($day, now()) + 1;
+                [$start, $end] = WorkLogSlots::period($day, $slot);
+
+                return [
+                    'slot' => $slot,
+                    'start' => $start->toIso8601String(),
+                    'end' => $end->toIso8601String(),
+                    'updates' => $day->workLogs->where('slot', $slot)->count(),
+                ];
+            })() : null,
             'final' => $final ? [
                 'slot' => $final['slot'],
                 'start' => $final['start']->toIso8601String(),

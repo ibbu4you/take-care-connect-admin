@@ -2,6 +2,8 @@ import { Head, router } from '@inertiajs/react';
 import { CalendarHeart, Clock, Pencil, Plus, Tags, Trash2, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { LEAVE_TONES } from '@/Components/attendance/LeaveForm';
+import { WorkingHoursDialog, hoursLabel, type ShiftOption } from '@/Components/attendance/WorkingHours';
+import type { WorkingHours } from '@/Components/attendance/WorkingHours';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -46,6 +48,7 @@ interface Person {
     avatar_url: string | null;
     job_title: string | null;
     shift_id: number | null;
+    hours: WorkingHours;
     allocations: Record<string, number>;
 }
 
@@ -443,14 +446,15 @@ function LeaveTypeDialog({ type, onClose }: { type: LeaveType | null; onClose: (
 
 function People({ year, people, shifts, types, can }: { year: number; people: Person[]; shifts: Shift[]; types: LeaveType[]; can: Props['can'] }) {
     const [editing, setEditing] = useState<Person | null>(null);
-    const defaultShift = shifts.find((s) => s.is_default);
+    const [editingHours, setEditingHours] = useState<Person | null>(null);
     const active = types.filter((t) => t.is_active);
+    const shiftOptions: ShiftOption[] = shifts.map((s) => ({ id: s.id, name: s.name, start: s.start_time, end: s.end_time, is_default: s.is_default }));
 
     return (
         <Card>
             <CardHeader>
                 <CardTitle>People</CardTitle>
-                <span className="text-xs text-muted-foreground">Shift changes apply from the next check-in. Leave balance is for {year}.</span>
+                <span className="text-xs text-muted-foreground">Working time applies from the next check-in. Leave balance is for {year}.</span>
             </CardHeader>
             <ul className="divide-y divide-border">
                 {people.map((p) => (
@@ -463,19 +467,20 @@ function People({ year, people, shifts, types, can }: { year: number; people: Pe
                             </div>
                         </div>
                         {can.setup && (
-                            <Select
-                                value={p.shift_id ?? ''}
-                                onChange={(e) => router.patch(`/attendance/setup/people/${p.id}/shift`, { shift_id: e.target.value || null }, { preserveScroll: true })}
-                                className="lg:w-56"
-                                aria-label={`Shift for ${p.name}`}
+                            <button
+                                type="button"
+                                onClick={() => setEditingHours(p)}
+                                className="flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-left text-sm transition-colors hover:border-primary/40 hover:bg-primary/5 lg:w-72"
+                                aria-label={`Working time for ${p.name}`}
                             >
-                                <option value="">Default ({defaultShift?.name ?? 'General'})</option>
-                                {shifts.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.name} · {s.start_time}–{s.end_time}
-                                    </option>
-                                ))}
-                            </Select>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium">{hoursLabel(p.hours)}</span>
+                                    <span className="block truncate text-[11px] text-muted-foreground">
+                                        {p.hours.own ? 'Own hours' : `${p.hours.shift_name} shift`}
+                                    </span>
+                                </span>
+                                <Pencil className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            </button>
                         )}
                         {can.leave && (
                             <div className="flex flex-1 flex-wrap items-center gap-1.5">
@@ -502,6 +507,9 @@ function People({ year, people, shifts, types, can }: { year: number; people: Pe
                 ))}
             </ul>
 
+            {editingHours && (
+                <WorkingHoursDialog person={editingHours} hours={editingHours.hours} shifts={shiftOptions} onClose={() => setEditingHours(null)} />
+            )}
             {editing && <AllocationDialog year={year} person={editing} types={active} onClose={() => setEditing(null)} />}
         </Card>
     );

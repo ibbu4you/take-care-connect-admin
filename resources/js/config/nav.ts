@@ -7,6 +7,8 @@ import {
     Grid3x3,
     MapPinned,
     NotebookPen,
+    NotebookTabs,
+    Images,
     SlidersHorizontal,
     Bell,
     Building2,
@@ -62,6 +64,7 @@ export interface NavItem {
 export const NAV_SECTIONS = [
     'Overview',
     'Attendance',
+    'Work Log',
     'Sales',
     'Interviews',
     'Content',
@@ -89,7 +92,7 @@ export const NAV: NavItem[] = [
 
     /*
      | Attendance. The employee's two pages first (the only ones most people
-     | see), then Admin's: the live board, the register, the log feed, the two
+     | see), then Admin's: the live board, the register, the two
      | approval queues and setup.
      */
     {
@@ -121,13 +124,6 @@ export const NAV: NavItem[] = [
         permissions: ['attendance.view.all'],
     },
     {
-        label: 'Work logs',
-        href: '/attendance/logs',
-        icon: NotebookPen,
-        section: 'Attendance',
-        permissions: ['attendance.view.all'],
-    },
-    {
         label: 'Leave requests',
         href: '/leave/requests',
         icon: CalendarCheck,
@@ -147,6 +143,32 @@ export const NAV: NavItem[] = [
         icon: SlidersHorizontal,
         section: 'Attendance',
         permissions: ['attendance.setup', 'leave.manage'],
+    },
+
+    /*
+     | Work Log. The hourly updates, with their photos, in a section of their
+     | own: employees post and read theirs; Admin reads everybody's.
+     */
+    {
+        label: 'Log my work',
+        href: '/work-log',
+        icon: NotebookPen,
+        section: 'Work Log',
+        permissions: ['attendance.mark'],
+    },
+    {
+        label: 'My logs',
+        href: '/work-log/mine',
+        icon: NotebookTabs,
+        section: 'Work Log',
+        permissions: ['attendance.mark'],
+    },
+    {
+        label: 'Team logs',
+        href: '/attendance/logs',
+        icon: Images,
+        section: 'Work Log',
+        permissions: ['attendance.view.all'],
     },
 
     {

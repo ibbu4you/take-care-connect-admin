@@ -33,6 +33,7 @@ return [
         'attendance.late_log_minutes' => 15,
         'attendance.missed_logs_alert' => 3,
         'attendance.low_accuracy_meters' => 200,
+        'attendance.photo_retention_days' => 180,
     ],
 
     /*
@@ -131,6 +132,15 @@ return [
             'help' => 'Phones indoors or with GPS off report a wide circle. Check-ins less accurate than this are marked approximate.',
             'min' => 20,
             'max' => 5000,
+            'group' => 'Attendance',
+        ],
+        [
+            'key' => 'attendance.photo_retention_days',
+            'label' => 'Keep work-log photos for',
+            'unit' => 'days',
+            'help' => 'Older photos are deleted each night to save disk space. The log itself, its time and its location are kept.',
+            'min' => 30,
+            'max' => 1095,
             'group' => 'Attendance',
         ],
     ],

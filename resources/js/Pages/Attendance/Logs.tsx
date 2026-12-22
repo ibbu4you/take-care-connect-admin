@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { NotebookPen, Pencil, Search, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { LocationLine } from '@/Components/attendance/LocationLine';
+import { LogPhoto } from '@/Components/attendance/LogPhoto';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -50,9 +51,9 @@ export default function AttendanceLogs({ logs, filters, people }: LogsProps) {
 
     return (
         <div className="space-y-6">
-            <Head title="Work logs" />
+            <Head title="Team logs" />
 
-            <PageHeader title="Work logs" subtitle="What everybody wrote, hour by hour, with the location it was written from." />
+            <PageHeader title="Team logs" subtitle="Every work update, newest first — what was done, the photo taken, and where." />
 
             <Card>
                 <form onSubmit={apply} className="grid gap-3 border-b border-border px-5 py-4 sm:grid-cols-2 lg:grid-cols-[1fr_12rem_10rem_10rem_auto_auto] lg:items-end">
@@ -102,6 +103,7 @@ export default function AttendanceLogs({ logs, filters, people }: LogsProps) {
                                     <p className="whitespace-pre-line text-sm">{log.summary}</p>
                                     <LocationLine point={log.location} />
                                 </div>
+                                <LogPhoto url={log.photo_url} caption={`${log.user.name} · ${date(log.period_start)}, ${time(log.period_start)} – ${time(log.period_end)}`} className="size-20" />
                                 {manage && (
                                     <div className="flex shrink-0 items-start gap-0.5">
                                         <button type="button" onClick={() => setEditing(log)} className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Edit log">

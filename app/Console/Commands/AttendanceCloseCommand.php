@@ -4,10 +4,13 @@ namespace App\Console\Commands;
 
 use App\Models\AttendanceDay;
 use App\Models\User;
+use App\Models\WorkLog;
 use App\Services\Attendance\AttendanceCalculator;
 use App\Support\Notifier;
+use App\Support\Settings;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * The end of the day.
@@ -93,8 +96,37 @@ class AttendanceCloseCommand extends Command
             $marked++;
         }
 
-        $this->info("Closed {$closed} open day(s), recorded {$marked} day(s) without a check-in.");
+        $pruned = $this->prunePhotos();
+
+        $this->info("Closed {$closed} open day(s), recorded {$marked} day(s) without a check-in, removed {$pruned} old photo(s).");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Delete work-log photos past the retention setting.
+     *
+     * Photos are the bulk of attendance's disk use — a few hundred kilobytes
+     * each, several a day per person — on a host with a fixed quota. The log,
+     * its time and its position stay; only the picture goes.
+     */
+    private function prunePhotos(): int
+    {
+        $cutoff = now()->subDays(Settings::int('attendance.photo_retention_days'));
+        $pruned = 0;
+
+        WorkLog::query()
+            ->whereNotNull('photo_path')
+            ->where('logged_at', '<', $cutoff)
+            ->orderBy('id')
+            ->chunkById(200, function ($logs) use (&$pruned) {
+                foreach ($logs as $log) {
+                    Storage::disk('workfiles')->delete($log->photo_path);
+                    $log->forceFill(['photo_path' => null])->saveQuietly();
+                    $pruned++;
+                }
+            });
+
+        return $pruned;
     }
 }

@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Models\WorkLog;
 use Database\Seeders\AttendanceDefaultsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -31,7 +33,13 @@ class AttendanceTest extends TestCase
     {
         parent::setUp();
         $this->seed(AttendanceDefaultsSeeder::class);
+        Storage::fake('workfiles');
         Carbon::setTestNow('2026-12-21 09:40:00');
+    }
+
+    private function photo(): UploadedFile
+    {
+        return UploadedFile::fake()->image('here.jpg', 640, 480);
     }
 
     protected function tearDown(): void
@@ -141,17 +149,18 @@ class AttendanceTest extends TestCase
 
     // ── Work logs ───────────────────────────────────────────────────────────
 
-    public function test_an_hour_can_be_logged_only_once_it_has_passed(): void
+    public function test_an_hour_that_has_ended_is_filled_in_once(): void
     {
         $user = $this->staff();
         $this->actingAs($user)->post('/attendance/check-in', self::HERE);
 
-        $log = ['slot' => 1, 'summary' => 'Called twelve leads from the list.', ...self::HERE];
-
-        $this->actingAs($user)->post('/attendance/logs', $log)->assertSessionHasErrors('summary');
+        // An hour that has not started cannot be logged.
+        $this->actingAs($user)->post('/attendance/logs', ['slot' => 2, 'summary' => 'Called twelve leads from the list.', ...self::HERE, 'photo' => $this->photo()])
+            ->assertSessionHasErrors('summary');
 
         Carbon::setTestNow('2026-12-21 10:45:00');
-        $this->actingAs($user)->post('/attendance/logs', $log)->assertSessionHasNoErrors();
+        $log = fn () => ['slot' => 1, 'summary' => 'Called twelve leads from the list.', ...self::HERE, 'photo' => $this->photo()];
+        $this->actingAs($user)->post('/attendance/logs', $log())->assertSessionHasNoErrors();
 
         $saved = WorkLog::firstOrFail();
         $this->assertSame('09:40', $saved->period_start->format('H:i'));
@@ -160,8 +169,93 @@ class AttendanceTest extends TestCase
         $this->assertEqualsWithDelta(13.0418, (float) $saved->lat, 0.00001);
 
         // And only once.
-        $this->actingAs($user)->post('/attendance/logs', $log)->assertSessionHasErrors('summary');
+        $this->actingAs($user)->post('/attendance/logs', $log())->assertSessionHasErrors('summary');
         $this->assertSame(1, WorkLog::count());
+    }
+
+    public function test_an_update_can_be_posted_at_any_time_and_admin_is_told(): void
+    {
+        $admin = $this->admin();
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+
+        Carbon::setTestNow('2026-12-21 10:05:00');
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Finished the morning call list.', ...self::HERE, 'photo' => $this->photo()])
+            ->assertSessionHasNoErrors();
+
+        Carbon::setTestNow('2026-12-21 10:25:00');
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Met the client at the front desk.', ...self::HERE, 'photo' => $this->photo()])
+            ->assertSessionHasNoErrors();
+
+        [$first, $second] = WorkLog::orderBy('id')->get()->all();
+        // Both in the hour under way; the second picks up where the first ended.
+        $this->assertSame(1, $first->slot);
+        $this->assertSame(1, $second->slot);
+        $this->assertSame('09:40', $first->period_start->format('H:i'));
+        $this->assertSame('10:05', $first->period_end->format('H:i'));
+        $this->assertSame('10:05', $second->period_start->format('H:i'));
+        $this->assertSame('10:25', $second->period_end->format('H:i'));
+        $this->assertFalse($second->is_late);
+
+        // The hour counts as logged once it ends.
+        Carbon::setTestNow('2026-12-21 10:45:00');
+        $this->assertSame([], \App\Services\Attendance\WorkLogSlots::missing(\App\Models\AttendanceDay::firstOrFail(), now()));
+
+        $posted = $admin->fresh()->notifications->filter(fn ($n) => ($n->data['kind'] ?? null) === 'worklog_posted');
+        $this->assertCount(2, $posted);
+        $this->assertStringContainsString($user->name, $posted->first()->data['title']);
+    }
+
+    public function test_every_log_needs_a_photo_which_only_its_author_and_admin_can_see(): void
+    {
+        $admin = $this->admin();
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Finished the morning call list.', ...self::HERE])
+            ->assertSessionHasErrors('photo');
+        $this->actingAs($user)->post('/attendance/logs', [
+            'summary' => 'Finished the morning call list.', ...self::HERE,
+            'photo' => UploadedFile::fake()->create('notes.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasErrors('photo');
+
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Finished the morning call list.', ...self::HERE, 'photo' => $this->photo()])
+            ->assertSessionHasNoErrors();
+
+        $log = WorkLog::firstOrFail();
+        $this->assertNotNull($log->photo_path);
+        Storage::disk('workfiles')->assertExists($log->photo_path);
+
+        $this->actingAs($user)->get("/attendance/logs/{$log->id}/photo")->assertOk();
+        $this->actingAs($admin)->get("/attendance/logs/{$log->id}/photo")->assertOk();
+        $this->actingAs($this->staff())->get("/attendance/logs/{$log->id}/photo")->assertForbidden();
+
+        // Deleting the log deletes the photo.
+        $this->actingAs($admin)->delete("/attendance/logs/{$log->id}");
+        Storage::disk('workfiles')->assertMissing($log->photo_path);
+    }
+
+    public function test_old_photos_are_pruned_but_the_log_is_kept(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Finished the morning call list.', ...self::HERE, 'photo' => $this->photo()]);
+        $log = WorkLog::firstOrFail();
+
+        Carbon::setTestNow('2027-07-01 23:50:00');
+        $this->artisan('tcc:attendance-close')->assertSuccessful();
+
+        Storage::disk('workfiles')->assertMissing($log->photo_path);
+        $this->assertNull($log->fresh()->photo_path);
+        $this->assertSame('Finished the morning call list.', $log->fresh()->summary);
+    }
+
+    public function test_the_work_log_pages_open(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->get('/work-log')->assertOk();
+        $this->actingAs($user)->get('/work-log/mine')->assertOk();
+        $this->actingAs($this->admin())->get('/work-log')->assertRedirect('/attendance/logs');
     }
 
     public function test_a_log_needs_a_location_and_real_words(): void
@@ -170,9 +264,9 @@ class AttendanceTest extends TestCase
         $this->actingAs($user)->post('/attendance/check-in', self::HERE);
         Carbon::setTestNow('2026-12-21 10:45:00');
 
-        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Called twelve leads.'])
+        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Called twelve leads.', 'photo' => $this->photo()])
             ->assertSessionHasErrors(['lat', 'lng']);
-        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'calls', ...self::HERE])
+        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'calls', ...self::HERE, 'photo' => $this->photo()])
             ->assertSessionHasErrors('summary');
     }
 
@@ -183,7 +277,7 @@ class AttendanceTest extends TestCase
 
         // Slot 1 ended 10:40; the late window is 15 minutes.
         Carbon::setTestNow('2026-12-21 12:10:00');
-        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Followed up on yesterday\'s callbacks.', ...self::HERE]);
+        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Followed up on yesterday\'s callbacks.', ...self::HERE, 'photo' => $this->photo()]);
 
         $this->assertTrue(WorkLog::firstOrFail()->is_late);
     }
@@ -193,7 +287,7 @@ class AttendanceTest extends TestCase
         $user = $this->staff();
         $this->actingAs($user)->post('/attendance/check-in', self::HERE);
         Carbon::setTestNow('2026-12-21 10:45:00');
-        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Called twelve leads from the list.', ...self::HERE]);
+        $this->actingAs($user)->post('/attendance/logs', ['slot' => 1, 'summary' => 'Called twelve leads from the list.', ...self::HERE, 'photo' => $this->photo()]);
         $log = WorkLog::firstOrFail();
 
         $other = $this->userWithRole('Telecaller');
@@ -214,11 +308,72 @@ class AttendanceTest extends TestCase
 
         $reminders = $user->fresh()->notifications->filter(fn ($n) => ($n->data['kind'] ?? null) === 'worklog');
         $this->assertCount(1, $reminders);
-        $this->assertSame('/attendance?log=1', $reminders->first()->data['url']);
+        $this->assertSame('/work-log?log=1', $reminders->first()->data['url']);
+
+        // An hour that already has an update is still announced, more gently.
+        Carbon::setTestNow('2026-12-21 11:20:00');
+        $this->actingAs($user)->post('/attendance/logs', ['summary' => 'Visited two shops on the main road.', ...self::HERE, 'photo' => $this->photo()]);
 
         Carbon::setTestNow('2026-12-21 11:41:00');
         $this->artisan('tcc:attendance-reminders');
-        $this->assertCount(2, $user->fresh()->notifications->filter(fn ($n) => ($n->data['kind'] ?? null) === 'worklog'));
+        $reminders = $user->fresh()->notifications->filter(fn ($n) => ($n->data['kind'] ?? null) === 'worklog');
+        $this->assertCount(2, $reminders);
+        $this->assertContains('Another hour done', $reminders->pluck('data.title')->all());
+    }
+
+    // ── Working time ────────────────────────────────────────────────────────
+
+    public function test_admin_sets_a_persons_own_working_time(): void
+    {
+        $admin = $this->admin();
+        $user = $this->staff();
+
+        $this->actingAs($admin)->patch("/attendance/setup/people/{$user->id}/hours", [
+            'shift_id' => null, 'own_hours' => true, 'start_time' => '11:00', 'end_time' => '16:00', 'week_offs' => [0, 1],
+        ])->assertSessionHasNoErrors();
+
+        $user->refresh();
+        $this->assertSame('11:00', substr((string) $user->work_start_time, 0, 5));
+        $this->assertSame([0, 1], $user->work_week_offs);
+
+        // Monday is now a day off for them.
+        $this->assertFalse(\App\Services\Attendance\LeaveDays::isWorkingDay($user, Carbon::parse('2026-12-21')));
+
+        // On Tuesday, 11:10 is within the grace of an 11:00 start, and five hours is a full day.
+        Carbon::setTestNow('2026-12-22 11:10:00');
+        $this->actingAs($user)->post('/attendance/check-in', self::HERE);
+        $day = AttendanceDay::firstOrFail();
+        $this->assertSame('11:00', substr((string) $day->shift_start, 0, 5));
+        $this->assertSame('present', $day->status);
+
+        Carbon::setTestNow('2026-12-22 16:10:00');
+        for ($slot = 1; $slot <= 5; $slot++) {
+            $this->actingAs($user)->post('/attendance/logs', ['slot' => $slot, 'summary' => "Worked through hour {$slot} of calls.", ...self::HERE, 'photo' => $this->photo()]);
+        }
+        $this->actingAs($user)->post('/attendance/check-out', self::HERE)->assertSessionHasNoErrors();
+        $this->assertSame('present', $day->fresh()->status, 'Five hours is a full day for a five-hour person, where the shift would call it half.');
+
+        // Switching own hours off returns them to the shift.
+        $this->actingAs($admin)->patch("/attendance/setup/people/{$user->id}/hours", ['shift_id' => null, 'own_hours' => false])
+            ->assertSessionHasNoErrors();
+        $this->assertFalse($user->fresh()->hasOwnHours());
+    }
+
+    public function test_working_time_is_validated_and_admin_only(): void
+    {
+        $admin = $this->admin();
+        $user = $this->staff();
+
+        $this->actingAs($admin)->patch("/attendance/setup/people/{$user->id}/hours", [
+            'own_hours' => true, 'start_time' => '18:00', 'end_time' => '09:00', 'week_offs' => [],
+        ])->assertSessionHasErrors('end_time');
+        $this->actingAs($admin)->patch("/attendance/setup/people/{$user->id}/hours", [
+            'own_hours' => true, 'start_time' => '09:00', 'end_time' => '17:00', 'week_offs' => [0, 1, 2, 3, 4, 5, 6],
+        ])->assertSessionHasErrors('week_offs');
+
+        $this->actingAs($user)->patch("/attendance/setup/people/{$user->id}/hours", [
+            'own_hours' => true, 'start_time' => '12:00', 'end_time' => '13:00', 'week_offs' => [],
+        ])->assertForbidden();
     }
 
     public function test_admin_is_alerted_once_after_three_missed_hours(): void
@@ -251,13 +406,16 @@ class AttendanceTest extends TestCase
         Carbon::setTestNow('2026-12-21 18:10:00');
         // Eight full hours have passed; log them all.
         for ($slot = 1; $slot <= 8; $slot++) {
-            $this->actingAs($user)->post('/attendance/logs', ['slot' => $slot, 'summary' => "Worked through hour {$slot} of calls.", ...self::HERE]);
+            $this->actingAs($user)->post('/attendance/logs', ['slot' => $slot, 'summary' => "Worked through hour {$slot} of calls.", ...self::HERE, 'photo' => $this->photo()]);
         }
 
         Carbon::setTestNow('2026-12-21 18:20:00');
         // 17:40–18:20 is a 40-minute final slot, which must be described.
         $this->actingAs($user)->post('/attendance/check-out', self::HERE)->assertSessionHasErrors('summary');
+        // ...with a photo, like any other log.
         $this->actingAs($user)->post('/attendance/check-out', ['summary' => 'Wrapped up and set callbacks for tomorrow.', ...self::HERE])
+            ->assertSessionHasErrors('photo');
+        $this->actingAs($user)->post('/attendance/check-out', ['summary' => 'Wrapped up and set callbacks for tomorrow.', ...self::HERE, 'photo' => $this->photo()])
             ->assertSessionHasNoErrors();
 
         $day = AttendanceDay::firstOrFail();
@@ -275,7 +433,7 @@ class AttendanceTest extends TestCase
 
         Carbon::setTestNow('2026-12-21 14:40:00');
         for ($slot = 1; $slot <= 5; $slot++) {
-            $this->actingAs($user)->post('/attendance/logs', ['slot' => $slot, 'summary' => "Worked through hour {$slot} of calls.", ...self::HERE]);
+            $this->actingAs($user)->post('/attendance/logs', ['slot' => $slot, 'summary' => "Worked through hour {$slot} of calls.", ...self::HERE, 'photo' => $this->photo()]);
         }
         $this->actingAs($user)->post('/attendance/check-out', self::HERE)->assertSessionHasNoErrors();
 

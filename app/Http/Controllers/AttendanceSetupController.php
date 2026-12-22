@@ -7,6 +7,7 @@ use App\Models\LeaveAllocation;
 use App\Models\LeaveType;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Attendance\Present;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +71,7 @@ class AttendanceSetupController extends Controller
                     'avatar_url' => $u->avatarUrl(),
                     'job_title' => $u->job_title,
                     'shift_id' => $u->shift_id,
+                    'hours' => Present::hours($u),
                     'allocations' => LeaveAllocation::query()
                         ->where('user_id', $u->id)
                         ->where('year', $year)
@@ -143,6 +145,41 @@ class AttendanceSetupController extends Controller
         $user->update(['shift_id' => $validated['shift_id'] ?? null]);
 
         return back()->with('success', "{$user->name}'s shift updated.");
+    }
+
+    /**
+     * A person's regular working time: their shift, and optionally their own
+     * start, end and week-offs on top of it.
+     *
+     * Applies from their next check-in; a day already under way keeps the
+     * hours it started with.
+     */
+    public function workingHours(Request $request, User $user): RedirectResponse
+    {
+        $this->authorizeSetup($request);
+
+        $validated = $request->validate([
+            'shift_id' => ['nullable', 'integer', Rule::exists('shifts', 'id')],
+            'own_hours' => ['required', 'boolean'],
+            'start_time' => ['exclude_unless:own_hours,true', 'required', 'date_format:H:i'],
+            'end_time' => ['exclude_unless:own_hours,true', 'required', 'date_format:H:i', 'after:start_time'],
+            'week_offs' => ['exclude_unless:own_hours,true', 'present', 'array', 'max:6'],
+            'week_offs.*' => ['integer', 'between:0,6', 'distinct'],
+        ], [
+            'end_time.after' => 'The day has to end after it starts. Overnight hours are not supported.',
+            'week_offs.max' => 'At least one day a week has to be a working day.',
+        ]);
+
+        $own = (bool) $validated['own_hours'];
+
+        $user->update([
+            'shift_id' => $validated['shift_id'] ?? null,
+            'work_start_time' => $own ? $validated['start_time'] : null,
+            'work_end_time' => $own ? $validated['end_time'] : null,
+            'work_week_offs' => $own ? array_values(array_map('intval', $validated['week_offs'] ?? [])) : null,
+        ]);
+
+        return back()->with('success', "{$user->name}'s working hours updated. They apply from the next check-in.");
     }
 
     // ── Holidays ───────────────────────────────────────────────────────────

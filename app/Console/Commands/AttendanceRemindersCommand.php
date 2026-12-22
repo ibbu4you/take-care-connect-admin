@@ -49,18 +49,21 @@ class AttendanceRemindersCommand extends Command
             $updates = [];
 
             if ($due > $day->last_reminded_slot) {
-                if (! in_array($due, $logged, true)) {
-                    [$start, $end] = WorkLogSlots::period($day, $due);
+                // Every hour, whether or not an update was already posted in it:
+                // the reminder is the rhythm of the day, not only a nag.
+                [$start, $end] = WorkLogSlots::period($day, $due);
+                $posted = in_array($due, $logged, true);
 
-                    Notifier::send(
-                        [$day->user],
-                        'worklog',
-                        'Time to log your work',
-                        'What did you do between '.$start->format('g:i').' and '.$end->format('g:i a').'?',
-                        '/attendance?log='.$due,
-                    );
-                    $reminded++;
-                }
+                Notifier::send(
+                    [$day->user],
+                    'worklog',
+                    $posted ? 'Another hour done' : 'Time to log your work',
+                    $posted
+                        ? 'You posted an update for '.$start->format('g:i').'–'.$end->format('g:i a').'. Anything to add?'
+                        : 'What did you do between '.$start->format('g:i').' and '.$end->format('g:i a').'?',
+                    $posted ? '/work-log' : '/work-log?log='.$due,
+                );
+                $reminded++;
 
                 $updates['last_reminded_slot'] = $due;
             }

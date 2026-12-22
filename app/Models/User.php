@@ -51,7 +51,7 @@ class User extends Authenticatable
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['name', 'email', 'phone', 'job_title', 'team', 'is_active', 'denied_permissions'])
+            ->logOnly(['name', 'email', 'phone', 'job_title', 'team', 'is_active', 'denied_permissions', 'shift_id', 'work_start_time', 'work_end_time', 'work_week_offs'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -64,6 +64,9 @@ class User extends Authenticatable
         'job_title',
         'team',
         'shift_id',
+        'work_start_time',
+        'work_end_time',
+        'work_week_offs',
         'avatar_path',
         'bio',
         'is_active',
@@ -99,6 +102,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'denied_permissions' => 'array',
+            'work_week_offs' => 'array',
             'last_login_at' => 'datetime',
             // Encrypted at rest: a stolen database dump must not be enough to
             // mint valid TOTP codes or spend somebody's recovery codes.
@@ -214,6 +218,12 @@ class User extends Authenticatable
     public function shift(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(Shift::class);
+    }
+
+    /** Whether Admin gave this person their own working hours, over their shift. */
+    public function hasOwnHours(): bool
+    {
+        return $this->work_start_time !== null || $this->work_end_time !== null || $this->work_week_offs !== null;
     }
 
     /** @return \Illuminate\Database\Eloquent\Relations\HasMany<AttendanceDay, $this> */

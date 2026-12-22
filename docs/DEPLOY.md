@@ -112,7 +112,7 @@ overwrite:
 | | |
 |---|---|
 | `.env` | this server's configuration and keys |
-| `storage/app/workfiles` | every uploaded document, recording and video cut |
+| `storage/app/workfiles` | every uploaded document, recording and video cut, and work-log photos |
 | `storage/logs` | this server's logs |
 
 All three are gitignored, so `git pull` leaves them alone. That is the whole
@@ -244,7 +244,7 @@ What it drives:
 |---|---|
 | every minute | drains the queue (thumbnails, exports) and exits |
 | every minute | attendance: "log your last hour" reminders, and the missed-log alert to Admin |
-| 23:50 IST, daily | attendance: checks out anybody still in, marks absences |
+| 23:50 IST, daily | attendance: checks out anybody still in, marks absences, deletes work-log photos past their retention |
 | 08:00 IST, weekdays | the morning digest — one notification per person |
 | Sunday 03:00 | clears read notifications older than 60 days |
 | daily | prunes expired sessions |
@@ -269,6 +269,12 @@ stored. Run `php artisan config:cache` after changing either.
 `scripts/deploy.sh` does the rest: `migrate` creates the tables, and its
 `db:seed` grants the new permissions and adds a default shift (09:30–18:30,
 Sunday off) and leave types the first time. Change both in *Attendance setup*.
+
+Work-log photos are stored in `storage/app/workfiles/worklogs`, about 100–200 KB
+each. Ten people posting nine a day is roughly 2.5 GB over the default 180-day
+retention; lower *Settings → Attendance → Keep work-log photos for* if the
+plan's disk is tight. Photos need `upload_max_filesize` and `post_max_size` of
+at least 8M, which section 6 already covers. The camera, like location, needs HTTPS.
 
 ---
 
@@ -420,7 +426,7 @@ these are the two things that cannot be rebuilt from the repository:
 | | |
 |---|---|
 | The database | every client, deal, interview and article |
-| `storage/app/workfiles` | every uploaded document, recording and video cut |
+| `storage/app/workfiles` | every uploaded document, recording and video cut, and work-log photos |
 
 A monthly restore test is worth more than a daily backup nobody has ever
 restored from.

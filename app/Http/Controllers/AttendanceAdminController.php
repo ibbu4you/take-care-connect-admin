@@ -139,6 +139,10 @@ class AttendanceAdminController extends Controller
             'totals' => $this->totals(collect($calendar)),
             'history' => $history,
             'statuses' => collect(Present::STATUS_LABELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            'hours' => Present::hours($user),
+            'shifts' => \App\Models\Shift::query()->orderBy('name')->get(['id', 'name', 'start_time', 'end_time', 'is_default'])
+                ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'start' => substr((string) $s->start_time, 0, 5), 'end' => substr((string) $s->end_time, 0, 5), 'is_default' => $s->is_default]),
+            'canSetHours' => $request->user()->can('attendance.setup'),
         ]);
     }
 

@@ -1,6 +1,7 @@
 import { LogIn, LogOut, NotebookPen, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { LocationLine } from '@/Components/attendance/LocationLine';
+import { LogPhoto } from '@/Components/attendance/LogPhoto';
 import { Badge } from '@/Components/ui/badge';
 import type { AttendanceDayRow, MissingSlot, WorkLogRow } from '@/lib/attendance';
 import { time } from '@/lib/format';
@@ -81,9 +82,14 @@ export function DayTimeline({
                         </>
                     }
                 >
-                    <p className="whitespace-pre-line text-sm text-foreground">{log.summary}</p>
-                    <p className="text-[11px] text-muted-foreground">Written at {time(log.logged_at)}</p>
-                    <LocationLine point={log.location} />
+                    <div className="flex gap-3">
+                        <LogPhoto url={log.photo_url} caption={`${time(log.period_start)} – ${time(log.period_end)}`} />
+                        <div className="min-w-0 flex-1 space-y-1">
+                            <p className="whitespace-pre-line text-sm text-foreground">{log.summary}</p>
+                            <p className="text-[11px] text-muted-foreground">Written at {time(log.logged_at)}</p>
+                            <LocationLine point={log.location} />
+                        </div>
+                    </div>
                 </Item>
             ),
         });

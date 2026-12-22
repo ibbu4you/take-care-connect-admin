@@ -34,9 +34,9 @@ and no version of any package has to be kept in lockstep with it.
 | **Sales Executive** | Their own leads and deals: calls, meetings, proposals, closing. |
 | **Sales Manager** | The whole sales team: every deal, discount approvals, targets, handing out leads. |
 
-Every role except Admin also **checks in and out** and writes an **hourly work
-log**, each stamped with the location it was written from, and applies for
-leave. Admin sees everybody's day live, approves leave and corrections, and can
+Every role except Admin also **checks in and out** and posts **work updates**
+(at least one an hour), each with a live camera photo and the location it was
+written from, and applies for leave. Admin sees everybody's day live, approves leave and corrections, and can
 create, edit or delete any day or log — every change goes into the audit log.
 See [Attendance](#attendance) below.
 
@@ -515,15 +515,26 @@ the server-side half and refuses to start against a half-configured install.
 
 | Who | What |
 |---|---|
-| Everyone but Admin | Check in from the chip in the top bar, write what they did every hour, check out. Each check-in, log and check-out stores the GPS position, its accuracy and (a moment later) the street address. |
-| Admin | **Team today** (live board), **Register** (month grid, CSV export), **Work logs** (searchable feed), each person's month with full create / edit / delete, **Leave requests**, **Corrections**, and **Attendance setup** (shifts and week-offs, holidays, leave types, per-person shift and leave balance). |
+| Everyone but Admin | Check in from the chip in the top bar, post what they are doing from **Work Log → Log my work** (any time, and at least once an hour), check out. **My logs** lists everything they have posted. Each check-in, update and check-out stores the GPS position, its accuracy and (a moment later) the street address. |
+| Admin | **Team today** (live board), **Register** (month grid, CSV export), **Work Log → Team logs** (searchable feed with photos), each person's month with full create / edit / delete, **Leave requests**, **Corrections**, and **Attendance setup** (shifts and week-offs, holidays, leave types, each person's working time and leave balance). |
 
-How the hourly log works:
+How work updates work:
+
+- An update can be posted at any time while checked in, as often as the person
+  likes. Each one needs a **photo taken there and then with the camera** —
+  the browser's file picker is never offered, so a gallery picture cannot be
+  used. The person's name, the time and the GPS position are printed on the
+  photo. Admin gets a bell notification for every update.
+- Photos are private: only the author and Admin can open them. They are kept
+  for 180 days (*Settings → Attendance*), then deleted by the nightly close;
+  the update itself stays.
 
 - The hours run from the check-in: in at 09:07 means 09:07–10:07, 10:07–11:07…
   The interval is a setting (*Settings → Attendance*), snapshotted on each day.
 - When an hour ends the person gets a bell notification, and — while the app is
-  open in a tab — a system popup and a chime. There is no Web Push: a closed
+  open in a tab — a system popup and a chime. They are reminded every hour,
+  even if they already posted in it ("Another hour done").
+  An hour counts as logged when it has at least one update. There is no Web Push: a closed
   browser hears nothing until it is opened again.
 - A missed hour can be filled in later; written more than the late-log window
   after it ended (15 min by default), it is flagged **late**.
@@ -532,6 +543,12 @@ How the hourly log works:
 - At 23:50 anybody still checked in is checked out at their shift end (or their
   last log, if later) and told to send a correction; everybody who did not
   check in is marked absent, on leave, holiday or week-off.
+
+Working time: each person follows a shift (*Attendance setup → Shifts*), or
+Admin gives them **their own start, end and days off** from their month page or
+*Attendance setup → People*. Own hours win over the shift; the shift still
+supplies the grace time, and the full- and half-day thresholds are scaled to
+the length of their day. A change applies from the next check-in.
 
 Status: *present* or *late* for a full day, *half day* below the shift's full-day
 minutes, *absent* below its half-day minutes. Admin can override a status; an

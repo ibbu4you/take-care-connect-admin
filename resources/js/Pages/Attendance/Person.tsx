@@ -1,9 +1,10 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, ChevronDown, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Clock, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { DayTimeline } from '@/Components/attendance/DayTimeline';
 import { MonthSwitcher } from '@/Components/attendance/MonthCalendar';
 import { StatusBadge } from '@/Components/attendance/StatusBadge';
+import { WorkingHoursDialog, hoursLabel, type ShiftOption, type WorkingHours } from '@/Components/attendance/WorkingHours';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -25,6 +26,9 @@ interface PersonProps {
     totals: Record<string, number>;
     history: Array<{ id: number; event: string; what: string; by: string | null; at: string; changes: string[] }>;
     statuses: Array<{ value: string; label: string }>;
+    hours: WorkingHours;
+    shifts: ShiftOption[];
+    canSetHours: boolean;
 }
 
 /**
@@ -32,7 +36,7 @@ interface PersonProps {
  * missing day, rewrite times, override the status, add, edit or delete any
  * work log, delete a day. Every change is in the history below.
  */
-export default function AttendancePerson({ person, month, days, totals, history, statuses }: PersonProps) {
+export default function AttendancePerson({ person, month, days, totals, history, statuses, hours, shifts, canSetHours }: PersonProps) {
     const { can } = usePermissions();
     const manage = can('attendance.manage');
     const [open, setOpen] = useState<string | null>(null);
@@ -40,6 +44,7 @@ export default function AttendancePerson({ person, month, days, totals, history,
     const [deletingDay, setDeletingDay] = useState<AttendanceDayRow | null>(null);
     const [editingLog, setEditingLog] = useState<{ day: AttendanceDayRow; log: WorkLogRow | null } | null>(null);
     const [deletingLog, setDeletingLog] = useState<WorkLogRow | null>(null);
+    const [editingHours, setEditingHours] = useState(false);
 
     const recorded = days.filter((d) => d.status || d.check_in_at).slice().reverse();
 
@@ -49,7 +54,7 @@ export default function AttendancePerson({ person, month, days, totals, history,
 
             <PageHeader
                 title={person.name}
-                subtitle={`${person.roles[0] ?? person.job_title ?? ''} · ${person.shift} shift`}
+                subtitle={`${person.roles[0] ?? person.job_title ?? ''} · ${hours.own ? 'Own hours' : `${hours.shift_name} shift`}`}
                 actions={
                     <>
                         <Button variant="outline" asChild>
@@ -80,6 +85,22 @@ export default function AttendancePerson({ person, month, days, totals, history,
                     <div className="lg:ml-auto">
                         <MonthSwitcher month={month} href={(m) => `/attendance/people/${person.id}?month=${m}`} />
                     </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-muted/30 px-5 py-3">
+                    <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <span className="text-sm">
+                        <span className="font-medium">Working time:</span> {hoursLabel(hours)}
+                    </span>
+                    <Badge tone={hours.own ? 'primary' : 'outline'}>{hours.own ? 'Own hours' : `${hours.shift_name} shift`}</Badge>
+                    <span className="text-xs text-muted-foreground">
+                        late after {hours.grace_minutes} min · half day under {hoursMinutes(hours.full_day_minutes)}
+                    </span>
+                    {canSetHours && (
+                        <Button variant="outline" size="sm" onClick={() => setEditingHours(true)} className="sm:ml-auto">
+                            <Pencil />
+                            Set working time
+                        </Button>
+                    )}
                 </div>
                 <div className="grid grid-cols-3 gap-px border-t border-border bg-border sm:grid-cols-6">
                     {[
@@ -230,6 +251,8 @@ export default function AttendancePerson({ person, month, days, totals, history,
                 description="The hour will show as not logged. The audit log keeps a record of what was deleted."
                 confirmLabel="Delete log"
             />
+
+            {editingHours && <WorkingHoursDialog person={person} hours={hours} shifts={shifts} onClose={() => setEditingHours(false)} />}
         </div>
     );
 }

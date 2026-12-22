@@ -44,7 +44,7 @@ final class AttendanceCalculator
     public function apply(AttendanceDay $day): AttendanceDay
     {
         $user = $day->user ?? User::query()->findOrFail($day->user_id);
-        $shift = ($day->shift_id ? Shift::query()->find($day->shift_id) : null) ?? Shift::forUser($user);
+        $shift = Shift::forUser($user, $day->shift_id);
 
         if ($day->shift_start === null) {
             $this->snapshotShift($day, $user);

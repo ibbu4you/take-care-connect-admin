@@ -263,6 +263,9 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
     Route::get('/attendance/status', [AttendanceController::class, 'status'])->name('attendance.status');
     Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->middleware('throttle:20,1')->name('attendance.check-in');
     Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->middleware('throttle:20,1')->name('attendance.check-out');
+    Route::get('/work-log', [WorkLogController::class, 'index'])->name('worklog.index');
+    Route::get('/work-log/mine', [WorkLogController::class, 'mine'])->name('worklog.mine');
+    Route::get('/attendance/logs/{log}/photo', [WorkLogController::class, 'photo'])->name('attendance.logs.photo');
     Route::post('/attendance/logs', [WorkLogController::class, 'store'])->middleware('throttle:30,1')->name('attendance.logs.store');
     Route::patch('/attendance/logs/{log}', [WorkLogController::class, 'update'])->name('attendance.logs.update');
     Route::delete('/attendance/logs/{log}', [WorkLogController::class, 'destroy'])->name('attendance.logs.destroy');
@@ -296,6 +299,7 @@ Route::middleware(['auth', 'active', '2fa'])->group(function () {
     Route::patch('/attendance/setup/shifts/{shift}', [AttendanceSetupController::class, 'updateShift'])->name('attendance.shifts.update');
     Route::delete('/attendance/setup/shifts/{shift}', [AttendanceSetupController::class, 'destroyShift'])->name('attendance.shifts.destroy');
     Route::patch('/attendance/setup/people/{user}/shift', [AttendanceSetupController::class, 'assignShift'])->name('attendance.people.shift');
+    Route::patch('/attendance/setup/people/{user}/hours', [AttendanceSetupController::class, 'workingHours'])->name('attendance.setup.hours');
     Route::post('/attendance/setup/holidays', [AttendanceSetupController::class, 'storeHoliday'])->name('attendance.holidays.store');
     Route::patch('/attendance/setup/holidays/{holiday}', [AttendanceSetupController::class, 'updateHoliday'])->name('attendance.holidays.update');
     Route::delete('/attendance/setup/holidays/{holiday}', [AttendanceSetupController::class, 'destroyHoliday'])->name('attendance.holidays.destroy');

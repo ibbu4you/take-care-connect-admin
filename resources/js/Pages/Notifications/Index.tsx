@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { Head, Link, router } from '@inertiajs/react';
-import { AlarmClock, AlertTriangle, Bell, CheckCheck, Clapperboard, FileText, LogOut, Mic, NotebookPen, Trash2, Undo2, UserPlus } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Bell, Camera, CheckCheck, Clapperboard, FileText, LogOut, Mic, NotebookPen, Trash2, Undo2, UserPlus } from 'lucide-react';
 import { PageHeader } from '@/Components/layout/PageHeader';
 import { Button } from '@/Components/ui/button';
 import { Card } from '@/Components/ui/card';
@@ -38,6 +38,7 @@ const KINDS: Record<string, { icon: typeof Bell; className: string }> = {
     reminder: { icon: AlarmClock, className: 'bg-muted text-muted-foreground' },
     worklog: { icon: NotebookPen, className: 'bg-warning/15 text-warning' },
     worklog_missed: { icon: AlertTriangle, className: 'bg-destructive/15 text-destructive' },
+    worklog_posted: { icon: Camera, className: 'bg-primary/10 text-primary' },
     attendance: { icon: LogOut, className: 'bg-info/15 text-info' },
 };
 

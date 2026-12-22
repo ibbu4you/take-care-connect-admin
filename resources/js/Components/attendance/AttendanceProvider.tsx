@@ -30,6 +30,7 @@ import { hoursMinutes, type AttendanceState, type MissingSlot } from '@/lib/atte
 import { time } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
+import { CameraCapture } from './CameraCapture';
 
 /*
  | Attendance, everywhere.
@@ -39,13 +40,19 @@ import type { SharedProps } from '@/types';
  | on My attendance. Pages open the same dialogs through useAttendance().
  */
 
-type Open = { kind: 'check-in' } | { kind: 'log'; slot: MissingSlot } | { kind: 'check-out' } | null;
+/** What a log is for: an hour that ended with nothing, or an update right now. */
+export type LogTarget = { kind: 'slot'; slot: MissingSlot } | { kind: 'now' };
+
+type Open = { kind: 'check-in' } | { kind: 'log'; target: LogTarget } | { kind: 'check-out' } | null;
 
 interface AttendanceContextValue {
     state: AttendanceState | null;
     now: number;
     checkIn: () => void;
+    /** Fill in an hour — the given one, or the newest waiting — or post an update when none is waiting. */
     logWork: (slot?: MissingSlot) => void;
+    /** Post an update now, whatever is waiting. */
+    postUpdate: () => void;
     checkOut: () => void;
 }
 
@@ -54,6 +61,7 @@ const AttendanceContext = createContext<AttendanceContextValue>({
     now: Date.now(),
     checkIn: () => undefined,
     logWork: () => undefined,
+    postUpdate: () => undefined,
     checkOut: () => undefined,
 });
 
@@ -82,26 +90,34 @@ export function AttendanceProvider({ children }: { children: ReactNode }) {
 
     const checkIn = useCallback(() => setOpen({ kind: 'check-in' }), []);
     const checkOut = useCallback(() => setOpen({ kind: 'check-out' }), []);
+    const postUpdate = useCallback(() => setOpen({ kind: 'log', target: { kind: 'now' } }), []);
     const logWork = useCallback(
         (slot?: MissingSlot) => {
             const target = slot ?? state?.missing[state.missing.length - 1];
-            if (target) setOpen({ kind: 'log', slot: target });
+            setOpen({ kind: 'log', target: target ? { kind: 'slot', slot: target } : { kind: 'now' } });
         },
         [state],
     );
 
     useReminder(state, logWork);
 
-    const value = useMemo(() => ({ state, now, checkIn, logWork, checkOut }), [state, now, checkIn, logWork, checkOut]);
+    const value = useMemo(
+        () => ({ state, now, checkIn, logWork, postUpdate, checkOut }),
+        [state, now, checkIn, logWork, postUpdate, checkOut],
+    );
 
     return (
         <AttendanceContext.Provider value={value}>
             {children}
 
             {open?.kind === 'check-in' && <CheckInDialog onClose={() => setOpen(null)} />}
-            {open?.kind === 'log' && <WorkLogDialog slot={open.slot} onClose={() => setOpen(null)} />}
+            {open?.kind === 'log' && state && <WorkLogDialog state={state} target={open.target} onClose={() => setOpen(null)} />}
             {open?.kind === 'check-out' && state && (
-                <CheckOutDialog state={state} onClose={() => setOpen(null)} onFill={(slot) => setOpen({ kind: 'log', slot })} />
+                <CheckOutDialog
+                    state={state}
+                    onClose={() => setOpen(null)}
+                    onFill={(slot) => setOpen({ kind: 'log', target: { kind: 'slot', slot } })}
+                />
             )}
         </AttendanceContext.Provider>
     );
@@ -399,28 +415,52 @@ function CheckInDialog({ onClose }: { onClose: () => void }) {
     );
 }
 
-// ── Log an hour ─────────────────────────────────────────────────────────────
+// ── Log work ────────────────────────────────────────────────────────────────
 
 const PROMPTS = ['Calls made', 'Meeting', 'Interview', 'Writing / editing', 'Design work', 'Travel', 'Admin work'];
 
-function WorkLogDialog({ slot, onClose }: { slot: MissingSlot; onClose: () => void }) {
+/** "13 Dec, 6:54 pm" and "13.04250, 80.23500 ±18 m" — written onto the photo. */
+function photoStamp(geo: GeoState, who?: string): () => string[] {
+    return () => {
+        const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date());
+        const where = geo.phase === 'ready' ? `${geo.fix.lat.toFixed(5)}, ${geo.fix.lng.toFixed(5)}  ±${geo.fix.accuracy} m` : 'Location pending';
+        return [who ? `${who} · ${when}` : when, where];
+    };
+}
+
+function photoFile(photo: Blob): File {
+    return new File([photo], `worklog-${Date.now()}.jpg`, { type: 'image/jpeg' });
+}
+
+function WorkLogDialog({ state, target, onClose }: { state: AttendanceState; target: LogTarget; onClose: () => void }) {
     const { geo, fix, retry } = useLocateOnOpen();
+    const name = usePage<SharedProps>().props.auth?.user?.name;
     const [summary, setSummary] = useState('');
+    const [photo, setPhoto] = useState<Blob | null>(null);
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
-    const late = Date.now() - new Date(slot.end).getTime() > 15 * 60_000;
+
+    const filling = target.kind === 'slot';
+    const late = filling && Date.now() - new Date(target.slot.end).getTime() > 15 * 60_000;
+    const since = !filling && state.current ? (state.current.updates > 0 ? 'your last update' : time(state.current.start)) : null;
 
     const submit = async () => {
+        if (!photo) return;
         setBusy(true);
 
         try {
             const position = await fix();
-            router.post('/attendance/logs', { ...position, slot: slot.slot, summary }, {
-                preserveScroll: true,
-                onSuccess: onClose,
-                onError: setErrors,
-                onFinish: () => setBusy(false),
-            });
+            router.post(
+                '/attendance/logs',
+                { ...position, ...(filling ? { slot: target.slot.slot } : {}), summary, photo: photoFile(photo) },
+                {
+                    forceFormData: true,
+                    preserveScroll: true,
+                    onSuccess: onClose,
+                    onError: setErrors,
+                    onFinish: () => setBusy(false),
+                },
+            );
         } catch {
             setBusy(false);
         }
@@ -433,8 +473,14 @@ function WorkLogDialog({ slot, onClose }: { slot: MissingSlot; onClose: () => vo
         <Dialog
             open
             onClose={onClose}
-            title={`What did you do, ${time(slot.start)} – ${time(slot.end)}?`}
-            description={late ? 'This hour has passed — it will be saved as a late log.' : 'A line or two is enough.'}
+            title={filling ? `What did you do, ${time(target.slot.start)} – ${time(target.slot.end)}?` : 'Post a work update'}
+            description={
+                filling
+                    ? late
+                        ? 'This hour has passed — it will be saved as a late log.'
+                        : 'A line or two and a photo of where you are.'
+                    : `What you have done since ${since ?? 'check-in'}, with a photo of where you are.`
+            }
             footer={
                 <>
                     <Button variant="outline" onClick={onClose}>
@@ -443,26 +489,29 @@ function WorkLogDialog({ slot, onClose }: { slot: MissingSlot; onClose: () => vo
                     <Button
                         onClick={submit}
                         loading={busy}
-                        disabled={summary.trim().length < 10 || geo.phase === 'error'}
+                        disabled={summary.trim().length < 10 || !photo || geo.phase === 'error'}
                         className="min-w-32"
                     >
                         {!busy && <CheckCircle2 />}
-                        Save log
+                        {filling ? 'Save log' : 'Post update'}
                     </Button>
                 </>
             }
         >
             <div className="space-y-4">
+                <Field label="Photo of where you are" required error={errors.photo}>
+                    <CameraCapture photo={photo} onChange={setPhoto} stamp={photoStamp(geo, name)} />
+                </Field>
+
                 <Field
-                    label="Work done in this hour"
+                    label={filling ? 'Work done in this hour' : 'What you did'}
                     error={errors.summary}
                     hint={`${summary.trim().length} / 10 characters minimum`}
                     htmlFor="worklog-summary"
                 >
                     <Textarea
                         id="worklog-summary"
-                        rows={5}
-                        autoFocus
+                        rows={4}
                         value={summary}
                         onChange={(event) => setSummary(event.target.value)}
                         placeholder="e.g. Called 12 leads from the Chennai list, booked 2 interviews, followed up with Ravi Traders on the proposal."
@@ -503,7 +552,9 @@ function CheckOutDialog({
     onFill: (slot: MissingSlot) => void;
 }) {
     const { geo, fix, retry } = useLocateOnOpen();
+    const name = usePage<SharedProps>().props.auth?.user?.name;
     const [summary, setSummary] = useState('');
+    const [photo, setPhoto] = useState<Blob | null>(null);
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const now = useNow(15_000);
@@ -512,14 +563,17 @@ function CheckOutDialog({
     const worked = Math.max(0, Math.floor((now - checkInAt) / 60_000));
     const finalStart = state.final ? new Date(state.final.start).getTime() : now;
     const finalMinutes = Math.max(0, Math.floor((now - finalStart) / 60_000));
-    const needsSummary = finalMinutes >= 5;
+    // An update already posted in this hour covers it; otherwise a part-hour of five minutes or more needs one.
+    const needsSummary = finalMinutes >= 5 && (state.current?.updates ?? 0) === 0;
 
     const submit = async () => {
         setBusy(true);
 
         try {
             const position = await fix();
-            router.post('/attendance/check-out', { ...position, summary }, {
+            const body = needsSummary && photo ? { ...position, summary, photo: photoFile(photo) } : { ...position };
+            router.post('/attendance/check-out', body, {
+                forceFormData: true,
                 preserveScroll: true,
                 onSuccess: onClose,
                 onError: setErrors,
@@ -544,7 +598,7 @@ function CheckOutDialog({
                     <Button
                         onClick={submit}
                         loading={busy}
-                        disabled={(needsSummary && summary.trim().length < 10) || geo.phase === 'error'}
+                        disabled={(needsSummary && (summary.trim().length < 10 || !photo)) || geo.phase === 'error'}
                         className="min-w-32"
                     >
                         {!busy && <LogOut />}
@@ -581,6 +635,12 @@ function CheckOutDialog({
                             ))}
                         </div>
                     </div>
+                )}
+
+                {needsSummary && (
+                    <Field label="Photo of where you are" required error={errors.photo}>
+                        <CameraCapture photo={photo} onChange={setPhoto} stamp={photoStamp(geo, name)} />
+                    </Field>
                 )}
 
                 {needsSummary && (
@@ -627,7 +687,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'wa
  * large target rather than a menu entry.
  */
 export function AttendanceChip() {
-    const { state, now, checkIn, logWork } = useAttendance();
+    const { state, now, checkIn, logWork, postUpdate } = useAttendance();
 
     if (!state) return null;
 
@@ -659,7 +719,7 @@ export function AttendanceChip() {
 
     return (
         <div className="flex items-center gap-1.5">
-            {waiting > 0 && (
+            {waiting > 0 ? (
                 <Button
                     onClick={() => logWork()}
                     className="h-10 gap-1.5 rounded-full bg-warning px-3 text-warning-foreground hover:bg-warning/90"
@@ -668,6 +728,11 @@ export function AttendanceChip() {
                     <NotebookPen />
                     <span className="hidden sm:inline">Log work</span>
                     <span className="rounded-full bg-white/25 px-1.5 text-xs font-bold">{waiting}</span>
+                </Button>
+            ) : (
+                <Button variant="outline" onClick={postUpdate} className="h-10 gap-1.5 rounded-full px-3" aria-label="Post a work update">
+                    <NotebookPen />
+                    <span className="hidden sm:inline">Update</span>
                 </Button>
             )}
             <Link
